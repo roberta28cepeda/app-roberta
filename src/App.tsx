@@ -406,9 +406,11 @@ function HomeView({ data, displayName, onNavigate, onBackup, onRestore }: { data
   const recurringPaidSpent = recurringMonth.filter((item) => item.kind === 'expense' && item.status === 'paid').reduce((sum, item) => sum + item.amount, 0)
   const recurringPlanned = recurringMonth.filter((item) => item.kind === 'expense' && item.status === 'planned')
   const recurringPaidIncome = recurringMonth.filter((item) => item.kind === 'income' && item.status === 'paid').reduce((sum, item) => sum + item.amount, 0)
-  const plannedTotal = scheduled.filter((item) => item.status === 'planned').reduce((sum, item) => sum + item.amount, 0) + recurringPlanned.reduce((sum, item) => sum + item.amount, 0)
+  const plannedBase = scheduled.filter((item) => item.status === 'planned').reduce((sum, item) => sum + item.amount, 0) + recurringPlanned.reduce((sum, item) => sum + item.amount, 0)
   const convertedExpenseIds = new Set(data.installmentPlans.map((plan) => plan.sourceExpenseId).filter((id): id is string => Boolean(id)))
-  const monthExpenses = data.expenses.filter((expense) => !convertedExpenseIds.has(expense.id) && expense.date.startsWith(month))
+  const monthExpenses = data.expenses.filter((expense) => !convertedExpenseIds.has(expense.id) && !expense.unpaid && expense.date.startsWith(month))
+  const unpaidMonth = data.expenses.filter((expense) => !convertedExpenseIds.has(expense.id) && expense.unpaid && expense.date.startsWith(month))
+  const plannedTotal = plannedBase + unpaidMonth.reduce((sum, item) => sum + item.amount, 0)
   const monthTotal = monthExpenses.reduce((sum, item) => sum + item.amount, 0) + paidPlan.reduce((sum, item) => sum + item.amount, 0) + recurringPaidSpent
   const monthExpenseCount = monthExpenses.length + paidPlan.length + recurringMonth.filter((item) => item.kind === 'expense' && item.status === 'paid').length
   const monthExpenseDetail = monthExpenseCount
@@ -425,6 +427,8 @@ function HomeView({ data, displayName, onNavigate, onBackup, onRestore }: { data
   const upcoming = [
     ...scheduled.filter((item) => item.status === 'planned' && item.date >= today && item.date <= horizon)
       .map((item) => ({ id: item.id, date: item.date, title: `${item.description} (${item.installmentNumber}/${item.installmentTotal})`, kind: currency.format(item.amount) })),
+    ...unpaidMonth.filter((item) => item.date >= today && item.date <= horizon)
+      .map((item) => ({ id: item.id, date: item.date, title: item.description, kind: currency.format(item.amount) })),
     ...recurringPlanned.filter((item) => item.date >= today && item.date <= horizon)
       .map((item) => ({ id: item.id, date: item.date, title: `${item.description} (recorrente)`, kind: currency.format(item.amount) })),
     ...openTasks.filter((task) => task.dueDate && task.dueDate <= horizon)

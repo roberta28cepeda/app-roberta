@@ -8,6 +8,8 @@ export type Expense = {
   installmentTotal?: number
   card?: string
   payment?: string
+  /** true = despesa ainda a pagar (conta futura); ausente = já paga */
+  unpaid?: boolean
 }
 
 export type InstallmentPlan = {

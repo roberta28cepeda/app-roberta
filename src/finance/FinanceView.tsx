@@ -22,15 +22,15 @@ import {
   WalletCards,
   X,
   Pencil,
-  Repeat,
 } from 'lucide-react'
-import type { AppRecord, CollectionName, CustomCategory, Expense, Income, InstallmentPlan, LifeData, MonthlyBudget } from '../types'
+import type { AppRecord, CollectionName, CustomCategory, Expense, Income, InstallmentPlan, LifeData, MonthlyBudget, RecurringItem } from '../types'
 import { defaultCategoryNames, getCategoryMeta, getSavingsIdea } from './categories'
 import { downloadExpensesCsv, downloadIncomesCsv, parseExpenseCsv, parseIncomeCsv } from './csv'
-import { scheduleInstallments } from './installments'
+import { addMonthsToDate, scheduleInstallments } from './installments'
 import { cardMethods, paymentFields, paymentLabel, paymentMethods, readLastPayment, saveLastPayment } from './payment'
-import RecurringModal from './RecurringModal'
-import { legacyRecurringIds, recurringEntries, setRecurringPaid, shiftMonthKey } from './recurring'
+import BillsView from './BillsView'
+import type { BillRow } from './BillsView'
+import { legacyRecurringIds, recurringDate, recurringEntries, setRecurringPaid, shiftMonthKey } from './recurring'
 import './FinanceView.css'
 
 type FinanceViewProps = {
@@ -45,7 +45,10 @@ type EntryForm = {
   category: string
   amount: string
   date: string
-  installmentsEnabled: boolean
+  repeat: 'once' | 'installments' | 'monthly'
+  amountMode: 'each' | 'total'
+  paid: boolean
+  active: boolean
   installmentNumber: string
   installmentTotal: string
   firstInstallmentPaid: boolean
@@ -181,8 +184,8 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
   const [budgetError, setBudgetError] = useState('')
   const [formOpen, setFormOpen] = useState(false)
   const [categoryModalOpen, setCategoryModalOpen] = useState(false)
-  const [recurringOpen, setRecurringOpen] = useState(false)
-  const [editing, setEditing] = useState<{ type: 'expense' | 'income' | 'installmentPlan'; id: string } | null>(null)
+  const [financeTab, setFinanceTab] = useState<'resumo' | 'contas'>('resumo')
+  const [editing, setEditing] = useState<{ type: 'expense' | 'income' | 'installmentPlan' | 'recurring'; id: string } | null>(null)
   const [formError, setFormError] = useState('')
   const [importMessage, setImportMessage] = useState('')
   const [categoryDraft, setCategoryDraft] = useState('')
@@ -190,7 +193,8 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
   const [newCategory, setNewCategory] = useState('')
   const [form, setForm] = useState<EntryForm>({
     type: 'expense', description: '', category: 'Alimentação', amount: '', date: todayKey(),
-    installmentsEnabled: false, installmentNumber: '1', installmentTotal: '2', firstInstallmentPaid: false,
+    repeat: 'once', amountMode: 'each', paid: true, active: true,
+    installmentNumber: '1', installmentTotal: '2', firstInstallmentPaid: false,
     payment: '', card: '',
   })
 
@@ -251,7 +255,7 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
     id: item.id, description: item.description, source: item.category, amount: item.amount, date: item.date,
   })), [recurringAll])
   const allPaidExpenses = useMemo(() => [
-    ...data.expenses.filter((item) => !convertedExpenseIds.has(item.id)),
+    ...data.expenses.filter((item) => !convertedExpenseIds.has(item.id) && !item.unpaid),
     ...paidPlanExpenses,
     ...paidRecurringExpenses,
   ], [convertedExpenseIds, data.expenses, paidPlanExpenses, paidRecurringExpenses])
@@ -265,7 +269,9 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
   )
   const pendingMonthInstallments = scheduledInstallments.filter((item) => item.status === 'planned' && item.date.startsWith(selectedMonth))
   const pendingMonthRecurring = recurringMonth.filter((item) => item.kind === 'expense' && item.status === 'planned')
-  const pendingMonthAmount = pendingMonthInstallments.reduce((sum, item) => sum + item.amount, 0) + pendingMonthRecurring.reduce((sum, item) => sum + item.amount, 0)
+  const unpaidExpenses = useMemo(() => data.expenses.filter((item) => item.unpaid && !convertedExpenseIds.has(item.id)), [convertedExpenseIds, data.expenses])
+  const pendingMonthUnpaid = unpaidExpenses.filter((item) => item.date.startsWith(selectedMonth))
+  const pendingMonthAmount = pendingMonthInstallments.reduce((sum, item) => sum + item.amount, 0) + pendingMonthRecurring.reduce((sum, item) => sum + item.amount, 0) + pendingMonthUnpaid.reduce((sum, item) => sum + item.amount, 0)
   const totalSpent = monthExpenses.reduce((sum, item) => sum + item.amount, 0)
   const totalReceived = monthIncomes.reduce((sum, item) => sum + item.amount, 0)
   const monthBalance = totalReceived - totalSpent
@@ -322,8 +328,9 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
     for (const item of planned) add(paymentLabel(item.payment, item.card) || 'Não informado', 'planned', item.amount)
     const plannedRecurring = periodFilter === 'all' ? recurringAll.filter((item) => item.kind === 'expense' && item.status === 'planned') : pendingMonthRecurring
     for (const item of plannedRecurring) add(paymentLabel(item.payment, item.card) || 'Não informado', 'planned', item.amount)
+    for (const item of periodFilter === 'all' ? unpaidExpenses : pendingMonthUnpaid) add(paymentLabel(item.payment, item.card) || 'Não informado', 'planned', item.amount)
     return [...groups.values()].sort((a, b) => (b.paid + b.planned) - (a.paid + a.planned))
-  }, [analysisExpenses, pendingMonthInstallments, pendingMonthRecurring, periodFilter, recurringAll, scheduledInstallments])
+  }, [analysisExpenses, pendingMonthInstallments, pendingMonthRecurring, pendingMonthUnpaid, periodFilter, recurringAll, scheduledInstallments, unpaidExpenses])
   const topCategory = breakdown[0]
   const savingsIdea = getSavingsIdea(topCategory?.label)
   const chartGradient = useMemo(() => {
@@ -354,7 +361,7 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
     const expenses: LedgerRow[] = data.expenses.filter((item) => !convertedExpenseIds.has(item.id)).map((item) => ({
       id: item.id, type: 'expense', date: item.date, description: item.description,
       category: item.category, amount: item.amount,
-      installmentNumber: item.installmentNumber, installmentTotal: item.installmentTotal, status: 'paid',
+      installmentNumber: item.installmentNumber, installmentTotal: item.installmentTotal, status: item.unpaid ? 'planned' : 'paid',
       card: item.card, payment: item.payment,
     }))
     const automatic: LedgerRow[] = scheduledInstallments.map((item) => ({
@@ -428,7 +435,7 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
       category: type === 'expense' ? 'Alimentação' : 'Salário',
       amount: '',
       date: todayKey(),
-      installmentsEnabled: false,
+      repeat: 'once', amountMode: 'each', paid: true, active: true,
       installmentNumber: '1',
       installmentTotal: '2',
       firstInstallmentPaid: false,
@@ -444,7 +451,7 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
     setForm({
       type: 'expense', description: item.description, category: item.category,
       amount: String(item.amount).replace('.', ','), date: item.date,
-      installmentsEnabled: Boolean(item.installmentTotal),
+      repeat: item.installmentTotal ? 'installments' : 'once', amountMode: 'each', paid: !item.unpaid, active: true,
       installmentNumber: String(item.installmentNumber ?? 1),
       installmentTotal: String(item.installmentTotal ?? 2),
       firstInstallmentPaid: true,
@@ -460,7 +467,7 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
     setForm({
       type: 'income', description: item.description, category: item.source,
       amount: String(item.amount).replace('.', ','), date: item.date,
-      installmentsEnabled: false, installmentNumber: '1', installmentTotal: '2',
+      repeat: 'once', amountMode: 'each', paid: true, active: true, installmentNumber: '1', installmentTotal: '2',
       firstInstallmentPaid: false, payment: '', card: '',
     })
     setFormOpen(true)
@@ -473,9 +480,23 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
     setForm({
       type: 'expense', description: item.description, category: item.category,
       amount: String(item.amount).replace('.', ','), date: item.firstDueDate,
-      installmentsEnabled: true, installmentNumber: String(item.firstInstallmentNumber),
+      repeat: 'installments', amountMode: 'each', paid: true, active: true, installmentNumber: String(item.firstInstallmentNumber),
       installmentTotal: String(item.totalInstallments),
       firstInstallmentPaid: item.paidInstallments.includes(item.firstInstallmentNumber),
+      payment: item.payment ?? '', card: item.card ?? '',
+    })
+    setFormOpen(true)
+  }
+
+  function openEditRecurring(item: RecurringItem) {
+    setEditing({ type: 'recurring', id: item.id })
+    setNewCategory('')
+    setFormError('')
+    setForm({
+      type: item.kind, description: item.description, category: item.category,
+      amount: String(item.amount).replace('.', ','), date: recurringDate(item.startMonth, item.dayOfMonth),
+      repeat: 'monthly', amountMode: 'each', paid: true, active: item.active,
+      installmentNumber: '1', installmentTotal: '2', firstInstallmentPaid: false,
       payment: item.payment ?? '', card: item.card ?? '',
     })
     setFormOpen(true)
@@ -484,34 +505,58 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
   async function saveEntry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setFormError('')
-    const amount = parseAmount(form.amount)
-    if (!form.description.trim() || !Number.isFinite(amount) || amount <= 0 || !form.date) {
+    const typedAmount = parseAmount(form.amount)
+    if (!form.description.trim() || !Number.isFinite(typedAmount) || typedAmount <= 0 || !form.date) {
       setFormError('Preencha a descrição, um valor maior que zero e a data.')
       return
     }
     const installmentNumber = Number(form.installmentNumber)
     const installmentTotal = Number(form.installmentTotal)
-    if (form.type === 'expense' && form.installmentsEnabled
+    const isInstallments = form.type === 'expense' && form.repeat === 'installments'
+    if (isInstallments
       && (!Number.isInteger(installmentNumber) || !Number.isInteger(installmentTotal)
         || installmentTotal < 2 || installmentTotal > 120
         || installmentNumber < 1 || installmentNumber > installmentTotal)) {
-      setFormError('Informe uma primeira parcela entre 1 e o total, com total entre 2 e 120.')
+      setFormError('Informe a quantidade de parcelas (entre 2 e 120) e uma parcela inicial entre 1 e o total.')
       return
     }
     if (form.type === 'expense' && form.category === '__nova' && !newCategory.trim()) {
       setFormError('Digite o nome da nova categoria.')
       return
     }
+    // Se o valor informado é o total da compra, divide pelo número de parcelas.
+    const amount = isInstallments && form.amountMode === 'total' ? Math.round((typedAmount / installmentTotal) * 100) / 100 : typedAmount
 
     try {
-      if (form.type === 'expense') {
-        const categoryName = form.category === '__nova' ? newCategory.trim() : form.category
-        if (!expenseCategories.some((item) => item.toLocaleLowerCase('pt-BR') === categoryName.toLocaleLowerCase('pt-BR'))) {
-          const category: CustomCategory = { id: createId(), name: categoryName }
-          await saveItem('categories', category)
-        }
+      const categoryName = form.type === 'expense' ? (form.category === '__nova' ? newCategory.trim() : form.category) : (form.category || 'Outros')
+      if (form.type === 'expense' && !expenseCategories.some((item) => item.toLocaleLowerCase('pt-BR') === categoryName.toLocaleLowerCase('pt-BR'))) {
+        const category: CustomCategory = { id: createId(), name: categoryName }
+        await saveItem('categories', category)
+      }
 
-        if (editing?.type === 'installmentPlan' || (form.installmentsEnabled && (!editing || editing.type === 'expense'))) {
+      if (form.repeat === 'monthly') {
+        const previous = editing?.type === 'recurring' ? data.recurring.find((item) => item.id === editing.id) : undefined
+        if (editing?.type === 'recurring' && !previous) {
+          setFormError('Esta recorrência não está mais disponível. Feche e atualize a lista antes de editar.')
+          return
+        }
+        const unchangedDate = previous ? form.date === recurringDate(previous.startMonth, previous.dayOfMonth) : false
+        const startMonth = previous && unchangedDate ? previous.startMonth : form.date.slice(0, 7)
+        const dayOfMonth = previous && unchangedDate ? previous.dayOfMonth : Number(form.date.slice(8, 10))
+        const item: RecurringItem = {
+          id: previous?.id ?? createId(), kind: form.type, description: form.description.trim(), category: categoryName,
+          amount, dayOfMonth, startMonth, active: previous ? form.active : true, lastGenerated: previous?.lastGenerated ?? '',
+          paidMonths: previous ? (previous.paidMonths ?? []) : (form.paid ? [startMonth] : []),
+          createdAt: previous?.createdAt ?? new Date().toISOString(),
+          ...(form.type === 'expense' ? paymentFields(form.payment, form.card) : {}),
+        }
+        await saveItem('recurring', item)
+        // Se era um lançamento comum que virou recorrente, remove o original para não contar duas vezes.
+        if (editing?.type === 'expense') await removeItem('expenses', editing.id)
+        if (editing?.type === 'income') await removeItem('incomes', editing.id)
+        if (form.type === 'expense') saveLastPayment(form.payment, form.card)
+      } else if (form.type === 'expense') {
+        if (editing?.type === 'installmentPlan' || (isInstallments && (!editing || editing.type === 'expense'))) {
           const previous = editing?.type === 'installmentPlan'
             ? data.installmentPlans.find((item) => item.id === editing.id)
             : undefined
@@ -539,7 +584,7 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
           const expense: Expense = {
             id: editing?.type === 'expense' ? editing.id : createId(),
             description: form.description.trim(), category: categoryName, amount, date: form.date,
-            ...(form.installmentsEnabled ? { installmentNumber, installmentTotal } : {}),
+            ...(form.paid ? {} : { unpaid: true }),
             ...paymentFields(form.payment, form.card),
           }
           await saveItem('expenses', expense)
@@ -586,11 +631,40 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
     try { await saveItem('recurring', setRecurringPaid(item, month, paid)) } catch (error) { setImportMessage(errorMessage(error)) }
   }
 
+  type StatusTarget = Pick<LedgerRow, 'id' | 'status' | 'planId' | 'installmentNumber' | 'recurringId' | 'recurringMonth'>
+
+  /** Alterna pago/pendente, seja uma despesa avulsa, uma parcela ou uma recorrência. */
+  async function toggleStatus(item: StatusTarget) {
+    const nextPaid = item.status !== 'paid'
+    if (item.planId && item.installmentNumber) { await setInstallmentPaid(item.planId, item.installmentNumber, nextPaid); return }
+    if (item.recurringId && item.recurringMonth) { await toggleRecurringPaid(item.recurringId, item.recurringMonth, nextPaid); return }
+    const expense = data.expenses.find((entry) => entry.id === item.id)
+    if (!expense) return
+    const { unpaid: previousUnpaid, ...rest } = expense
+    void previousUnpaid
+    try { await saveItem('expenses', nextPaid ? rest : { ...rest, unpaid: true }) } catch (error) { setImportMessage(errorMessage(error)) }
+  }
+
+  function editBill(row: BillRow) {
+    if (row.recurringId) {
+      const series = data.recurring.find((entry) => entry.id === row.recurringId)
+      if (series) openEditRecurring(series)
+      return
+    }
+    if (row.planId) {
+      const plan = data.installmentPlans.find((entry) => entry.id === row.planId)
+      if (plan) openEditInstallmentPlan(plan)
+      return
+    }
+    const expense = data.expenses.find((entry) => entry.id === row.id)
+    if (expense) openEditExpense(expense)
+  }
+
   async function deleteEntry(item: LedgerRow) {
     if (item.recurringId) {
       const series = data.recurring.find((entry) => entry.id === item.recurringId)
       if (!series) return
-      if (!window.confirm(`Excluir a recorrência “${series.description}” (todos os meses)? Para só pausar, use “Recorrentes”.`)) return
+      if (!window.confirm(`Excluir a recorrência “${series.description}” (todos os meses)? Para só pausar, use o lápis (editar) e desmarque “Continuar gerando nos próximos meses”.`)) return
       try { await removeItem('recurring', series.id) } catch (error) { setImportMessage(errorMessage(error)) }
       return
     }
@@ -693,6 +767,37 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
   const exportExpenseRows = filteredExpenseRows.filter((item) => item.status === 'paid')
   const filteredIncomeRows = ledgerRows.filter((item) => item.type === 'income')
   const todayIsSelected = selectedMonth === currentMonthKey()
+  const billRows = useMemo<BillRow[]>(() => {
+    const singles: BillRow[] = data.expenses.filter((item) => !convertedExpenseIds.has(item.id) && item.date.startsWith(selectedMonth)).map((item) => ({
+      key: `e:${item.id}`, id: item.id, type: 'expense', date: item.date, description: item.description, category: item.category,
+      amount: item.amount, status: item.unpaid ? 'planned' : 'paid', card: item.card, payment: item.payment,
+      installmentNumber: item.installmentNumber, installmentTotal: item.installmentTotal,
+    }))
+    const plans: BillRow[] = scheduledInstallments.filter((item) => item.date.startsWith(selectedMonth)).map((item) => ({
+      key: `p:${item.id}`, id: item.id, type: 'expense', date: item.date, description: item.description, category: item.category,
+      amount: item.amount, status: item.status, card: item.card, payment: item.payment, planId: item.planId,
+      installmentNumber: item.installmentNumber, installmentTotal: item.installmentTotal,
+    }))
+    const recurring: BillRow[] = recurringMonth.filter((item) => item.kind === 'expense').map((item) => ({
+      key: item.id, id: item.id, type: 'expense', date: item.date, description: item.description, category: item.category,
+      amount: item.amount, status: item.status, card: item.card, payment: item.payment,
+      recurringId: item.recurringId, recurringMonth: item.month,
+    }))
+    return [...singles, ...plans, ...recurring].sort((a, b) => a.date.localeCompare(b.date) || a.description.localeCompare(b.description, 'pt-BR'))
+  }, [convertedExpenseIds, data.expenses, recurringMonth, scheduledInstallments, selectedMonth])
+  const openBillCount = billRows.filter((row) => row.status === 'planned').length
+  const previewTotal = Number(form.installmentTotal)
+  const previewStart = Number(form.installmentNumber)
+  const previewTyped = parseAmount(form.amount)
+  const installmentPreview = (() => {
+    if (!Number.isInteger(previewTotal) || previewTotal < 2 || !Number.isInteger(previewStart) || previewStart < 1 || previewStart > previewTotal || !Number.isFinite(previewTyped) || previewTyped <= 0) {
+      return 'Informe o valor e a quantidade de parcelas. Elas são lançadas automaticamente, uma por mês, e ficam pendentes até você marcar como pagas.'
+    }
+    const each = form.amountMode === 'total' ? Math.round((previewTyped / previewTotal) * 100) / 100 : previewTyped
+    const count = previewTotal - previewStart + 1
+    const last = addMonthsToDate(form.date, count - 1)
+    return `${count} parcela(s) de ${currency.format(each)} (${currency.format(each * count)} no total), uma por mês${last ? ` até ${formatDate(last)}` : ''}. Ficam pendentes até você marcar como pagas.`
+  })()
 
   return (
     <main className="page-wrap finance-page">
@@ -703,10 +808,14 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
           <p>Veja o que entrou, o que saiu e quanto ainda cabe no seu mês.</p>
         </div>
         <div className="finance-heading-actions">
-          <button className="ghost-button" type="button" onClick={() => setRecurringOpen(true)}><Repeat size={15} />Recorrentes</button>
           <button className="ghost-button finance-income-cta" type="button" onClick={() => openNewEntry('income')}><ArrowUpRight size={15} />Adicionar recebimento</button>
           <button className="primary-button" type="button" onClick={() => openNewEntry('expense')}><Plus size={16} />Nova despesa</button>
         </div>
+      </div>
+
+      <div className="finance-tabs" role="tablist" aria-label="Seções de finanças">
+        <button type="button" role="tab" aria-selected={financeTab === 'resumo'} className={financeTab === 'resumo' ? 'selected' : ''} onClick={() => setFinanceTab('resumo')}>Resumo e lançamentos</button>
+        <button type="button" role="tab" aria-selected={financeTab === 'contas'} className={financeTab === 'contas' ? 'selected' : ''} onClick={() => setFinanceTab('contas')}>Contas do mês{openBillCount > 0 ? ` · ${openBillCount} a pagar` : ''}</button>
       </div>
 
       <section className="finance-month-toolbar" aria-label="Selecionar mês">
@@ -719,6 +828,9 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
         {!todayIsSelected && <button className="finance-today-button" type="button" onClick={() => { setSelectedMonth(currentMonthKey()); setPeriodFilter('month') }}>Voltar para este mês</button>}
       </section>
 
+      {financeTab === 'contas' ? (
+        <BillsView monthLabel={monthLabel(selectedMonth)} rows={billRows} today={todayKey()} knownCards={knownCards} onToggle={(row) => void toggleStatus(row)} onEdit={editBill} />
+      ) : (<>
       <section className="finance-metrics" aria-label="Resumo do mês">
         <FinanceMetric title="Recebido neste mês" value={currency.format(totalReceived)} detail={`${monthIncomes.length} recebimento(s) registrado(s)`} tone="green" icon={ArrowUpRight} />
         <FinanceMetric title="Gasto neste mês" value={currency.format(totalSpent)} detail={`${monthExpenses.length} despesa(s) · média ${currency.format(monthlyAverage)}`} tone="pink" icon={WalletCards} />
@@ -803,14 +915,15 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
                     <time className="expense-date finance-ledger-date">{formatDate(item.date)}</time>
                     <span className={`expense-icon finance-ledger-icon finance-icon-${item.type}`}><CategoryIcon size={16} /></span>
                     <span className="expense-description finance-ledger-description"><strong>{item.description}</strong><small>{item.type === 'income' ? `Recebido · ${item.category}` : `${item.category}${paymentLabel(item.payment, item.card) ? ` · ${paymentLabel(item.payment, item.card)}` : ''}`}</small>
-                      {item.planId && item.installmentNumber && <small className="finance-installment-detail">Parcela {item.installmentNumber}/{item.installmentTotal} · {item.status === 'planned' ? 'prevista' : 'paga'} · <button className="finance-installment-toggle" type="button" onClick={() => void setInstallmentPaid(item.planId!, item.installmentNumber!, item.status !== 'paid')}>{item.status === 'planned' ? 'Marcar como paga' : 'Desfazer pagamento'}</button></small>}
-                      {item.recurringId && item.recurringMonth && <small className="finance-installment-detail">Recorrente · {item.status === 'planned' ? 'prevista' : item.type === 'income' ? 'recebida' : 'paga'} · <button className="finance-installment-toggle" type="button" onClick={() => void toggleRecurringPaid(item.recurringId!, item.recurringMonth!, item.status !== 'paid')}>{item.status === 'planned' ? (item.type === 'income' ? 'Marcar como recebida' : 'Marcar como paga') : 'Desfazer'}</button></small>}
+                      {item.planId && item.installmentNumber && <small className="finance-installment-detail">Parcela {item.installmentNumber}/{item.installmentTotal} · parcelamento automático</small>}
+                      {item.recurringId && item.recurringMonth && <small className="finance-installment-detail">Recorrente · todo mês</small>}
                       {item.type === 'expense' && !item.planId && item.installmentTotal && item.installmentNumber && <small className="finance-installment-detail">Parcela {item.installmentNumber}/{item.installmentTotal} · faltam {remainingCount}{remainingCount ? ` · ${currency.format(remainingAmount)} restantes` : ' · última parcela'}</small>}
+                      {(item.type === 'expense' || item.recurringId) && <button className={`status-chip status-${item.status}`} type="button" title={item.status === 'paid' ? 'Clique para voltar a pendente' : item.type === 'income' ? 'Clique para marcar como recebido' : 'Clique para marcar como pago'} onClick={() => void toggleStatus(item)}>{item.status === 'paid' ? (item.type === 'income' ? 'Recebido' : 'Pago') : (item.type === 'income' ? 'A receber' : 'Pendente')}</button>}
                     </span>
                     <strong className={`expense-amount finance-ledger-amount finance-amount-${item.type}${item.status === 'planned' ? ' finance-amount-planned' : ''}`}>{item.type === 'income' ? '+' : item.status === 'planned' ? '~' : '−'} {currency.format(item.amount)}</strong>
                     <span className="row-actions finance-row-actions">
                       <button className="icon-button" type="button" aria-label={plan ? `Editar todas as parcelas de ${item.description}` : `Editar ${item.description}`} onClick={() => {
-                        if (item.recurringId) setRecurringOpen(true)
+                        if (item.recurringId) { const series = data.recurring.find((entry) => entry.id === item.recurringId); if (series) openEditRecurring(series) }
                         else if (plan) openEditInstallmentPlan(plan)
                         else if (item.type === 'expense') openEditExpense({ id: item.id, description: item.description, category: item.category, amount: item.amount, date: item.date, installmentNumber: item.installmentNumber, installmentTotal: item.installmentTotal, card: item.card, payment: item.payment })
                         else openEditIncome({ id: item.id, description: item.description, source: item.category, amount: item.amount, date: item.date })
@@ -871,25 +984,45 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
         </aside>
       </div>
 
+      </>)}
+
       {formOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setFormOpen(false) }}><section className="modal-card finance-modal" role="dialog" aria-modal="true" aria-labelledby="finance-entry-title">
-        <div className="modal-heading"><div><span className="section-kicker">{editing ? 'Atualizar lançamento' : 'Novo lançamento'}</span><h2 id="finance-entry-title">{form.type === 'income' ? (editing ? 'Editar recebimento' : 'Adicionar recebimento') : editing?.type === 'installmentPlan' ? 'Editar plano de parcelas' : (editing ? 'Editar despesa' : 'Adicionar despesa')}</h2></div><button className="icon-button" type="button" onClick={() => setFormOpen(false)} aria-label="Fechar"><X size={18} /></button></div>
+        <div className="modal-heading"><div><span className="section-kicker">{editing ? 'Atualizar lançamento' : 'Novo lançamento'}</span><h2 id="finance-entry-title">{form.type === 'income' ? (editing ? 'Editar recebimento' : 'Adicionar recebimento') : editing?.type === 'installmentPlan' ? 'Editar plano de parcelas' : editing?.type === 'recurring' ? 'Editar recorrência' : (editing ? 'Editar despesa' : 'Adicionar despesa')}</h2></div><button className="icon-button" type="button" onClick={() => setFormOpen(false)} aria-label="Fechar"><X size={18} /></button></div>
         <form className="form-stack" onSubmit={(event) => void saveEntry(event)}>
           <label>{form.type === 'income' ? 'De onde veio?' : 'O que foi?'}<input autoFocus value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder={form.type === 'income' ? 'Ex.: Salário de outubro' : 'Ex.: Mercado da semana'} maxLength={120} /></label>
-          <div className="form-two"><label>{form.type === 'income' ? 'Valor recebido (R$)' : form.installmentsEnabled ? 'Valor da parcela (R$)' : 'Valor (R$)'}<input inputMode="decimal" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} placeholder="0,00" /></label><label>{form.installmentsEnabled ? 'Vencimento da primeira parcela' : 'Data'}<input type="date" value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} /></label></div>
+          <label>Como é esta {form.type === 'income' ? 'entrada' : 'despesa'}?
+            <select value={form.repeat} disabled={editing?.type === 'installmentPlan' || editing?.type === 'recurring'} onChange={(event) => setForm({ ...form, repeat: event.target.value as EntryForm['repeat'] })}>
+              <option value="once">Uma vez só</option>
+              {form.type === 'expense' && <option value="installments">Parcelada (cria as parcelas sozinho)</option>}
+              <option value="monthly">Todo mês (recorrente)</option>
+            </select>
+          </label>
+          <div className="form-two"><label>{form.type === 'income' ? 'Valor recebido (R$)' : form.repeat === 'installments' ? (form.amountMode === 'total' ? 'Valor total da compra (R$)' : 'Valor de cada parcela (R$)') : 'Valor (R$)'}<input inputMode="decimal" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} placeholder="0,00" /></label><label>{form.repeat === 'installments' ? 'Vencimento da 1ª parcela' : form.repeat === 'monthly' ? 'Vence no dia (1º mês)' : 'Data'}<input type="date" value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} /></label></div>
           {form.type === 'income' ? <label>Origem<select value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>{sourceOptions.map((source) => <option key={source} value={source}>{source}</option>)}</select></label> : <>
             <label>Categoria<select value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>{expenseCategories.map((category) => <option key={category} value={category}>{category}</option>)}<option value="__nova">+ Criar categoria personalizada</option></select></label>
             {form.category === '__nova' && <label>Nome da nova categoria<input value={newCategory} onChange={(event) => setNewCategory(event.target.value)} placeholder="Ex.: Pets, viagem, estudos" maxLength={32} /></label>}
             <div className="form-two"><label>Forma de pagamento<select value={form.payment} onChange={(event) => setForm({ ...form, payment: event.target.value })}><option value="">Não informar</option>{paymentMethods.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>{cardMethods.includes(form.payment) ? <label>Qual cartão?<input list="finance-cards" value={form.card} onChange={(event) => setForm({ ...form, card: event.target.value })} placeholder="Ex.: Nubank, Itaú Visa" maxLength={40} /></label> : <span />}</div>
             <datalist id="finance-cards">{knownCards.map((name) => <option key={name} value={name} />)}</datalist>
-            <label className="check-label"><input type="checkbox" checked={form.installmentsEnabled} disabled={editing?.type === 'installmentPlan'} onChange={(event) => setForm({ ...form, installmentsEnabled: event.target.checked })} /><span>Esta despesa é parcelada</span></label>
-            {form.installmentsEnabled && <div className="form-two"><label>Primeira parcela cadastrada<input type="number" min="1" max="120" value={form.installmentNumber} onChange={(event) => setForm({ ...form, installmentNumber: event.target.value })} /></label><label>Total de parcelas<input type="number" min="2" max="120" value={form.installmentTotal} onChange={(event) => setForm({ ...form, installmentTotal: event.target.value })} /></label><label className="check-label finance-first-paid"><input type="checkbox" checked={form.firstInstallmentPaid} onChange={(event) => setForm({ ...form, firstInstallmentPaid: event.target.checked })} /><span>A primeira parcela já foi paga</span></label><p className="finance-installment-form-note">As parcelas a partir do número informado serão criadas automaticamente nos meses seguintes. As previstas reduzem o valor livre; só contam como gasto depois de marcadas como pagas.</p></div>}
           </>}
+          {form.repeat === 'installments' && form.type === 'expense' && <div className="form-two finance-installment-box">
+            <label>Quantas parcelas?<input type="number" min="2" max="120" value={form.installmentTotal} onChange={(event) => setForm({ ...form, installmentTotal: event.target.value })} /></label>
+            <label>O valor informado é<select value={form.amountMode} onChange={(event) => setForm({ ...form, amountMode: event.target.value as EntryForm['amountMode'] })}><option value="each">de cada parcela</option><option value="total">o total da compra</option></select></label>
+            <p className="finance-installment-form-note">{installmentPreview}</p>
+            <details className="finance-installment-advanced"><summary>Já comecei a pagar essa compra?</summary>
+              <div className="form-two"><label>Esta é a parcela nº<input type="number" min="1" max="120" value={form.installmentNumber} onChange={(event) => setForm({ ...form, installmentNumber: event.target.value })} /></label><label className="check-label finance-first-paid"><input type="checkbox" checked={form.firstInstallmentPaid} onChange={(event) => setForm({ ...form, firstInstallmentPaid: event.target.checked })} /><span>Esta parcela já foi paga</span></label></div>
+            </details>
+          </div>}
+          {form.repeat === 'monthly' && <div className="finance-installment-box">
+            <p className="finance-installment-form-note">Todo mês aparece na lista como pendente, no dia escolhido. Você marca como {form.type === 'income' ? 'recebido' : 'pago'} quando acontecer.</p>
+            {editing?.type === 'recurring'
+              ? <label className="check-label"><input type="checkbox" checked={form.active} onChange={(event) => setForm({ ...form, active: event.target.checked })} /><span>Continuar gerando nos próximos meses</span></label>
+              : <label className="check-label"><input type="checkbox" checked={form.paid} onChange={(event) => setForm({ ...form, paid: event.target.checked })} /><span>Este primeiro mês já está {form.type === 'income' ? 'recebido' : 'pago'}</span></label>}
+          </div>}
+          {form.repeat === 'once' && form.type === 'expense' && <label className="check-label"><input type="checkbox" checked={form.paid} onChange={(event) => setForm({ ...form, paid: event.target.checked })} /><span>Já está pago (desmarque para registrar uma conta a pagar)</span></label>}
           {formError && <p className="inline-error" role="alert">{formError}</p>}
           <button className="primary-button form-submit" type="submit"><Plus size={15} />{editing ? 'Salvar alterações' : form.type === 'income' ? 'Salvar recebimento' : 'Salvar despesa'}</button>
         </form>
       </section></div>}
-
-      {recurringOpen && <RecurringModal data={data} saveItem={saveItem} removeItem={removeItem} onClose={() => setRecurringOpen(false)} />}
 
       {categoryModalOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setCategoryModalOpen(false) }}><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="finance-category-title">
         <div className="modal-heading"><div><span className="section-kicker">Organize do seu jeito</span><h2 id="finance-category-title">Nova categoria</h2></div><button className="icon-button" type="button" onClick={() => setCategoryModalOpen(false)} aria-label="Fechar"><X size={18} /></button></div>

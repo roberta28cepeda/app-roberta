@@ -455,3 +455,27 @@ h1 em { color: var(--blue); font-style: normal; }
 .personalize-preset small { grid-column: 1 / -1; padding: 4px 0; font-size: 11px; color: var(--ink); }
 .personalize-preset.selected { border-color: var(--blue); }
 .personalize-color { width: 100%; height: 40px; padding: 2px; border-radius: 10px; border: 1px solid var(--line); background: #fff; }
+
+/* Status clicável e aba Contas do mês */
+.status-chip { border: 0; border-radius: 999px; padding: 4px 11px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.status-chip.status-paid { background: #dff3e8; color: #23704a; }
+.status-chip.status-planned { background: #fff1d6; color: #8a5a00; }
+.finance-ledger-description .status-chip { margin-top: 6px; align-self: flex-start; }
+.finance-tabs { display: flex; gap: 8px; margin: 0 0 14px; flex-wrap: wrap; }
+.finance-tabs button { border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: 8px 16px; font-size: 13px; font-weight: 600; }
+.finance-tabs button.selected { background: var(--blue); border-color: var(--blue); color: #fff; }
+.bills-panel { padding: 18px; display: grid; gap: 14px; }
+.bills-progress { height: 8px; border-radius: 999px; background: rgba(var(--blue-rgb), .14); overflow: hidden; }
+.bills-progress span { display: block; height: 100%; background: var(--blue); border-radius: 999px; }
+.bills-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; }
+.bills-days { display: grid; gap: 16px; }
+.bills-day-heading { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); padding: 0 4px 6px; border-bottom: 1px solid var(--line); }
+.bills-row { display: flex; align-items: center; gap: 10px; padding: 10px 4px; border-bottom: 1px solid var(--line); }
+.bills-row-text { display: grid; flex: 1; min-width: 0; }
+.bills-row-text small { color: var(--muted); font-size: 11px; }
+.bills-row-amount { white-space: nowrap; }
+.bills-row-open .bills-row-amount { color: #8a5a00; }
+.bills-row-late { background: rgba(229, 142, 171, .1); border-radius: 10px; }
+.bills-by-payment h3 { margin: 4px 0 8px; font-size: 14px; }
+.bills-by-payment { display: grid; gap: 8px; }
+@media (max-width: 560px) { .bills-row { flex-wrap: wrap; } .bills-row-text { flex-basis: 100%; } }
