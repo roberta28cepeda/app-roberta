@@ -20,7 +20,11 @@ export type BillRow = {
   recurringMonth?: string
 }
 
+export type EndingRow = { id: string; description: string; amount: number; date: string; total: number; card?: string; payment?: string }
+
 type Props = {
+  ending: EndingRow[]
+  next: { label: string; total: number; count: number; ending: EndingRow[]; onOpen: () => void }
   monthLabel: string
   rows: BillRow[]
   today: string
@@ -45,7 +49,7 @@ function kindLabel(row: BillRow) {
 }
 
 /** Tudo que vence no mês escolhido: parcelas, recorrentes e despesas avulsas, com o que já foi pago e o que falta. */
-export default function BillsView({ monthLabel, rows, today, knownCards, onToggle, onEdit }: Props) {
+export default function BillsView({ monthLabel, rows, today, knownCards, onToggle, onEdit, ending, next }: Props) {
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'paid'>('all')
   const [cardFilter, setCardFilter] = useState('Todos')
 
@@ -60,6 +64,10 @@ export default function BillsView({ monthLabel, rows, today, knownCards, onToggl
   const overdueRows = scoped.filter((row) => row.status === 'planned' && row.date < today)
   const overdue = overdueRows.reduce((sum, row) => sum + row.amount, 0)
   const percent = total > 0 ? Math.round((paid / total) * 100) : 0
+  const allTotal = rows.reduce((sum, row) => sum + row.amount, 0)
+  const difference = next.total - allTotal
+  const endingTotal = ending.reduce((sum, item) => sum + item.amount, 0)
+  const nextEndingTotal = next.ending.reduce((sum, item) => sum + item.amount, 0)
 
   const visible = scoped.filter((row) => statusFilter === 'all' || (statusFilter === 'open' ? row.status === 'planned' : row.status === 'paid'))
   const days = useMemo(() => {
@@ -88,6 +96,22 @@ export default function BillsView({ monthLabel, rows, today, knownCards, onToggl
         <article className="finance-metric finance-metric-pink"><div className="finance-metric-top"><span>Falta pagar</span><span className="finance-metric-icon"><Clock3 size={17} /></span></div><strong>{currency.format(open)}</strong><small>{scoped.filter((row) => row.status === 'planned').length} conta(s) em aberto</small></article>
         <article className="finance-metric finance-metric-lavender"><div className="finance-metric-top"><span>Em atraso</span><span className="finance-metric-icon"><CalendarDays size={17} /></span></div><strong>{currency.format(overdue)}</strong><small>{overdueRows.length ? `${overdueRows.length} conta(s) passaram do vencimento` : 'Nada atrasado'}</small></article>
       </section>
+
+      <div className="bills-forecast">
+        <section className="panel bills-forecast-card">
+          <span className="section-kicker">Mês que vem</span>
+          <h2>{next.label}</h2>
+          <strong className="bills-forecast-value">{currency.format(next.total)}</strong>
+          <p>{next.count ? `${next.count} conta(s) já previstas` : 'Nenhuma conta prevista ainda'}{next.count > 0 || allTotal > 0 ? ` · ${difference === 0 ? 'igual a' : `${currency.format(Math.abs(difference))} ${difference < 0 ? 'a menos que' : 'a mais que'}`} ${monthLabel}` : ''}</p>
+          {next.ending.length > 0 && <div className="bills-ending-list"><h3>Terminam em {next.label}</h3>{next.ending.map((item) => <div className="bills-ending-row" key={item.id}><span>{item.description}<small>última parcela ({item.total}/{item.total}) · {dayLabel(item.date)}</small></span><strong>{currency.format(item.amount)}</strong></div>)}<p className="bills-ending-note">Depois disso, libera {currency.format(nextEndingTotal)} por mês.</p></div>}
+          <button className="ghost-button" type="button" onClick={next.onOpen}><CalendarDays size={14} />Ver as contas de {next.label}</button>
+        </section>
+        <section className="panel bills-forecast-card">
+          <span className="section-kicker">Quitando</span>
+          <h2>Terminam em {monthLabel}</h2>
+          {ending.length ? <div className="bills-ending-list">{ending.map((item) => <div className="bills-ending-row" key={item.id}><span>{item.description}<small>última parcela ({item.total}/{item.total}) · {dayLabel(item.date)}</small></span><strong>{currency.format(item.amount)}</strong></div>)}<p className="bills-ending-note">Depois deste mês, libera {currency.format(endingTotal)} por mês.</p></div> : <p>Nenhum parcelamento termina neste mês.</p>}
+        </section>
+      </div>
 
       <section className="panel bills-panel">
         <div className="bills-progress" aria-label={`${percent}% pago`}><span style={{ width: `${percent}%` }} /></div>

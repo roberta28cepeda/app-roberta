@@ -29,7 +29,7 @@ import { downloadExpensesCsv, downloadIncomesCsv, parseExpenseCsv, parseIncomeCs
 import { addMonthsToDate, scheduleInstallments } from './installments'
 import { cardMethods, paymentFields, paymentLabel, paymentMethods, readLastPayment, saveLastPayment } from './payment'
 import BillsView from './BillsView'
-import type { BillRow } from './BillsView'
+import type { BillRow, EndingRow } from './BillsView'
 import { legacyRecurringIds, recurringDate, recurringEntries, setRecurringPaid, shiftMonthKey } from './recurring'
 import './FinanceView.css'
 
@@ -767,24 +767,39 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
   const exportExpenseRows = filteredExpenseRows.filter((item) => item.status === 'paid')
   const filteredIncomeRows = ledgerRows.filter((item) => item.type === 'income')
   const todayIsSelected = selectedMonth === currentMonthKey()
-  const billRows = useMemo<BillRow[]>(() => {
-    const singles: BillRow[] = data.expenses.filter((item) => !convertedExpenseIds.has(item.id) && item.date.startsWith(selectedMonth)).map((item) => ({
+  const buildBills = (month: string): BillRow[] => {
+    const singles: BillRow[] = data.expenses.filter((item) => !convertedExpenseIds.has(item.id) && item.date.startsWith(month)).map((item) => ({
       key: `e:${item.id}`, id: item.id, type: 'expense', date: item.date, description: item.description, category: item.category,
       amount: item.amount, status: item.unpaid ? 'planned' : 'paid', card: item.card, payment: item.payment,
       installmentNumber: item.installmentNumber, installmentTotal: item.installmentTotal,
     }))
-    const plans: BillRow[] = scheduledInstallments.filter((item) => item.date.startsWith(selectedMonth)).map((item) => ({
+    const plans: BillRow[] = scheduledInstallments.filter((item) => item.date.startsWith(month)).map((item) => ({
       key: `p:${item.id}`, id: item.id, type: 'expense', date: item.date, description: item.description, category: item.category,
       amount: item.amount, status: item.status, card: item.card, payment: item.payment, planId: item.planId,
       installmentNumber: item.installmentNumber, installmentTotal: item.installmentTotal,
     }))
-    const recurring: BillRow[] = recurringMonth.filter((item) => item.kind === 'expense').map((item) => ({
+    const recurring: BillRow[] = recurringEntries(data.recurring, legacyRecurring, { type: 'month', month }).filter((item) => item.kind === 'expense').map((item) => ({
       key: item.id, id: item.id, type: 'expense', date: item.date, description: item.description, category: item.category,
       amount: item.amount, status: item.status, card: item.card, payment: item.payment,
       recurringId: item.recurringId, recurringMonth: item.month,
     }))
     return [...singles, ...plans, ...recurring].sort((a, b) => a.date.localeCompare(b.date) || a.description.localeCompare(b.description, 'pt-BR'))
-  }, [convertedExpenseIds, data.expenses, recurringMonth, scheduledInstallments, selectedMonth])
+  }
+  /** Parcelamentos cuja última parcela cai no mês: depois dele, esse valor deixa de pesar no orçamento. */
+  const endingIn = (month: string): EndingRow[] => [
+    ...data.installmentPlans.flatMap((plan) => {
+      const entries = scheduleInstallments(plan)
+      const last = entries[entries.length - 1]
+      return last && last.date.startsWith(month) ? [{ id: plan.id, description: plan.description, amount: last.amount, date: last.date, total: plan.totalInstallments, card: plan.card, payment: plan.payment }] : []
+    }),
+    ...data.expenses.filter((item) => !convertedExpenseIds.has(item.id) && item.installmentNumber && item.installmentTotal && item.installmentNumber === item.installmentTotal && item.date.startsWith(month))
+      .map((item) => ({ id: item.id, description: item.description, amount: item.amount, date: item.date, total: item.installmentTotal ?? 0, card: item.card, payment: item.payment })),
+  ].sort((a, b) => a.date.localeCompare(b.date))
+  const nextMonth = shiftMonthKey(selectedMonth, 1)
+  const billRows = useMemo<BillRow[]>(buildBills.bind(null, selectedMonth), [convertedExpenseIds, data.expenses, data.recurring, legacyRecurring, scheduledInstallments, selectedMonth]) // eslint-disable-line react-hooks/exhaustive-deps
+  const nextBillRows = useMemo<BillRow[]>(buildBills.bind(null, nextMonth), [convertedExpenseIds, data.expenses, data.recurring, legacyRecurring, scheduledInstallments, nextMonth]) // eslint-disable-line react-hooks/exhaustive-deps
+  const endingThisMonth = useMemo(() => endingIn(selectedMonth), [convertedExpenseIds, data.expenses, data.installmentPlans, selectedMonth]) // eslint-disable-line react-hooks/exhaustive-deps
+  const endingNextMonth = useMemo(() => endingIn(nextMonth), [convertedExpenseIds, data.expenses, data.installmentPlans, nextMonth]) // eslint-disable-line react-hooks/exhaustive-deps
   const openBillCount = billRows.filter((row) => row.status === 'planned').length
   const previewTotal = Number(form.installmentTotal)
   const previewStart = Number(form.installmentNumber)
@@ -829,7 +844,9 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
       </section>
 
       {financeTab === 'contas' ? (
-        <BillsView monthLabel={monthLabel(selectedMonth)} rows={billRows} today={todayKey()} knownCards={knownCards} onToggle={(row) => void toggleStatus(row)} onEdit={editBill} />
+        <BillsView monthLabel={monthLabel(selectedMonth)} rows={billRows} today={todayKey()} knownCards={knownCards} onToggle={(row) => void toggleStatus(row)} onEdit={editBill}
+          ending={endingThisMonth}
+          next={{ label: monthLabel(nextMonth), total: nextBillRows.reduce((sum, row) => sum + row.amount, 0), count: nextBillRows.length, ending: endingNextMonth, onOpen: () => changeMonth(1) }} />
       ) : (<>
       <section className="finance-metrics" aria-label="Resumo do mês">
         <FinanceMetric title="Recebido neste mês" value={currency.format(totalReceived)} detail={`${monthIncomes.length} recebimento(s) registrado(s)`} tone="green" icon={ArrowUpRight} />

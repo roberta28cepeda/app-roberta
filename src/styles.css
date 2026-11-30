@@ -479,3 +479,16 @@ h1 em { color: var(--blue); font-style: normal; }
 .bills-by-payment h3 { margin: 4px 0 8px; font-size: 14px; }
 .bills-by-payment { display: grid; gap: 8px; }
 @media (max-width: 560px) { .bills-row { flex-wrap: wrap; } .bills-row-text { flex-basis: 100%; } }
+
+/* Mês que vem e parcelas que terminam */
+.bills-forecast { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 14px 0; }
+.bills-forecast-card { padding: 18px; display: grid; gap: 8px; align-content: start; }
+.bills-forecast-card h2 { margin: 0; font-size: 18px; }
+.bills-forecast-card p { margin: 0; color: var(--muted); font-size: 13px; }
+.bills-forecast-value { font-size: 28px; letter-spacing: -.03em; }
+.bills-ending-list { display: grid; gap: 6px; padding: 10px 12px; border-radius: 12px; background: rgba(var(--blue-rgb), .08); }
+.bills-ending-list h3 { margin: 0 0 2px; font-size: 13px; }
+.bills-ending-row { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+.bills-ending-row small { display: block; color: var(--muted); font-size: 11px; }
+.bills-ending-note { font-size: 12px !important; color: #23704a !important; font-weight: 600; }
+@media (max-width: 760px) { .bills-forecast { grid-template-columns: 1fr; } }
