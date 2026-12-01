@@ -94,12 +94,22 @@ export function findDuplicateGroups(data: LifeData): DuplicateGroup[] {
       planEntries.set(`${norm(plan.description)}|${plan.amount.toFixed(2)}|${entry.date.slice(0, 7)}`, { id: plan.id, label: `${plan.description} · parcela ${entry.installmentNumber}/${entry.installmentTotal}` })
     }
   }
+  // Mesma parcela (valor + nº da parcela + total + mês), mesmo que o nome seja diferente (ex.: parcelas importadas do CSV antigo)
+  const planByInstallment = new Map<string, { id: string; label: string }>()
+  for (const plan of data.installmentPlans) {
+    for (const entry of scheduleInstallments(plan)) {
+      planByInstallment.set(`${plan.amount.toFixed(2)}|${entry.installmentNumber}|${entry.installmentTotal}|${entry.date.slice(0, 7)}`, { id: plan.id, label: `${plan.description} · parcela ${entry.installmentNumber}/${entry.installmentTotal}` })
+    }
+  }
   const recurringByNameAmount = new Map<string, typeof data.recurring[number]>()
   for (const item of data.recurring) if (item.kind === 'expense') recurringByNameAmount.set(`${norm(item.description)}|${item.amount.toFixed(2)}`, item)
   for (const expense of data.expenses) {
     if (converted.has(expense.id) || flagged.has(expense.id) || expense.id.startsWith('rec-')) continue
     const month = expense.date.slice(0, 7)
-    const plan = planEntries.get(`${norm(expense.description)}|${expense.amount.toFixed(2)}|${month}`)
+    const byInstallment = expense.installmentNumber && expense.installmentTotal
+      ? planByInstallment.get(`${expense.amount.toFixed(2)}|${expense.installmentNumber}|${expense.installmentTotal}|${month}`)
+      : undefined
+    const plan = planEntries.get(`${norm(expense.description)}|${expense.amount.toFixed(2)}|${month}`) ?? byInstallment
     const series = recurringByNameAmount.get(`${norm(expense.description)}|${expense.amount.toFixed(2)}`)
     const recurringMatch = series && month >= series.startMonth
     if (!plan && !recurringMatch) continue

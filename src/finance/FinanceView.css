@@ -285,3 +285,10 @@
 .duplicates-item small { display: block; color: var(--muted); font-size: 11px; }
 .duplicates-keep { opacity: .75; }
 .duplicates-tag { font-size: 11px; font-weight: 700; color: #23704a; background: #dff3e8; padding: 3px 10px; border-radius: 999px; }
+
+.finance-statement { margin: 10px 0; }
+.finance-statement-head { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 2px solid var(--line); font-size: 13px; }
+.finance-statement-line { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.finance-statement-line small { display: block; color: var(--muted); font-size: 11px; }
+.finance-statement-flag { background: #fff8ee; font-weight: 600; }
+.finance-statement-total { border-top: 2px solid var(--ink); border-bottom: 0; margin-top: 8px; font-size: 14px; }

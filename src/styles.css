@@ -513,3 +513,14 @@ h1 em { color: var(--blue); font-style: normal; }
 .bulk-done { background: #3fbf84; color: #06301d; }
 .bulk-pending { background: #ffd98a; color: #5a3b00; }
 .bulk-clear { background: rgba(255, 255, 255, .16); color: #fff; padding: 9px 10px !important; }
+
+/* Aba Recorrentes */
+.recurring-view { display: grid; gap: 14px; }
+.recurring-section { padding: 18px; display: grid; gap: 10px; }
+.recurring-total { margin: 0; font-size: 13px; color: var(--muted); }
+.recurring-total strong { color: var(--ink); }
+.recurring-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: rgba(var(--blue-rgb), .08); flex-wrap: wrap; }
+.recurring-row.recurring-off { opacity: .6; }
+.recurring-status { display: inline-flex; }
+.recurring-actions { display: inline-flex; gap: 4px; }
+@media (max-width: 560px) { .recurring-text { flex-basis: 70%; } }

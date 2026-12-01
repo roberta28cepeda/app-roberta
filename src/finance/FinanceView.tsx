@@ -34,6 +34,7 @@ import DuplicatesPanel from './DuplicatesPanel'
 import { findDuplicateGroups } from './duplicates'
 import type { DuplicateItem } from './duplicates'
 import StatusButton from './StatusButton'
+import RecurringView from './RecurringView'
 import type { BillRow, EndingRow } from './BillsView'
 import { legacyRecurringIds, recurringDate, recurringEntries, setRecurringPaid, shiftMonthKey } from './recurring'
 import './FinanceView.css'
@@ -190,7 +191,7 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
   const [budgetError, setBudgetError] = useState('')
   const [formOpen, setFormOpen] = useState(false)
   const [categoryModalOpen, setCategoryModalOpen] = useState(false)
-  const [financeTab, setFinanceTab] = useState<'resumo' | 'contas'>('resumo')
+  const [financeTab, setFinanceTab] = useState<'resumo' | 'contas' | 'recorrentes'>('resumo')
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
   const [editing, setEditing] = useState<{ type: 'expense' | 'income' | 'installmentPlan' | 'recurring'; id: string } | null>(null)
   const [formError, setFormError] = useState('')
@@ -432,7 +433,7 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
     setDueTo('')
   }
 
-  function openNewEntry(type: 'expense' | 'income') {
+  function openNewEntry(type: 'expense' | 'income', repeat: EntryForm['repeat'] = 'once') {
     setEditing(null)
     setNewCategory('')
     setFormError('')
@@ -442,7 +443,7 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
       category: type === 'expense' ? 'Alimentação' : 'Salário',
       amount: '',
       date: todayKey(),
-      repeat: 'once', amountMode: 'each', paid: true, active: true,
+      repeat, amountMode: 'each', paid: true, active: true,
       installmentNumber: '1',
       installmentTotal: '2',
       firstInstallmentPaid: false,
@@ -694,6 +695,15 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
     try { await removeItem(item.collection, item.id) } catch (error) { setImportMessage(errorMessage(error)) }
   }
 
+  async function toggleRecurringPause(item: RecurringItem) {
+    try { await saveItem('recurring', { ...item, active: !item.active }) } catch (error) { setImportMessage(errorMessage(error)) }
+  }
+
+  async function deleteRecurring(item: RecurringItem) {
+    if (!window.confirm(`Excluir a recorrência “${item.description}” (todos os meses)? Para só parar de cobrar nos próximos meses, use Pausar.`)) return
+    try { await removeItem('recurring', item.id) } catch (error) { setImportMessage(errorMessage(error)) }
+  }
+
   function editBill(row: BillRow) {
     if (row.recurringId) {
       const series = data.recurring.find((entry) => entry.id === row.recurringId)
@@ -850,6 +860,10 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
   const endingThisMonth = useMemo(() => endingIn(selectedMonth), [convertedExpenseIds, data.expenses, data.installmentPlans, selectedMonth]) // eslint-disable-line react-hooks/exhaustive-deps
   const endingNextMonth = useMemo(() => endingIn(nextMonth), [convertedExpenseIds, data.expenses, data.installmentPlans, nextMonth]) // eslint-disable-line react-hooks/exhaustive-deps
   const openBillCount = billRows.filter((row) => row.status === 'planned').length
+  const flaggedRows = useMemo(() => {
+    const repeated = new Set(duplicateGroups.flatMap((group) => group.items.filter((item) => !item.keep).map((item) => `${item.collection}:${item.id}`)))
+    return new Set(billRows.filter((row) => (row.planId ? repeated.has(`installmentPlans:${row.planId}`) : row.recurringId ? repeated.has(`recurring:${row.recurringId}`) : repeated.has(`expenses:${row.id}`))).map((row) => row.key))
+  }, [billRows, duplicateGroups])
   const todayDate = todayKey()
   const pendingCount = pendingMonthInstallments.length + pendingMonthRecurring.length + pendingMonthUnpaid.length
   const overdueAmount = billRows.filter((row) => row.status === 'planned' && row.date < todayDate).reduce((sum, row) => sum + row.amount, 0)
@@ -894,6 +908,7 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
       <div className="finance-tabs" role="tablist" aria-label="Seções de finanças">
         <button type="button" role="tab" aria-selected={financeTab === 'resumo'} className={financeTab === 'resumo' ? 'selected' : ''} onClick={() => setFinanceTab('resumo')}>Resumo e lançamentos</button>
         <button type="button" role="tab" aria-selected={financeTab === 'contas'} className={financeTab === 'contas' ? 'selected' : ''} onClick={() => setFinanceTab('contas')}>Contas do mês{openBillCount > 0 ? ` · ${openBillCount} a pagar` : ''}</button>
+        <button type="button" role="tab" aria-selected={financeTab === 'recorrentes'} className={financeTab === 'recorrentes' ? 'selected' : ''} onClick={() => setFinanceTab('recorrentes')}>Recorrentes{data.recurring.length > 0 ? ` · ${data.recurring.length}` : ''}</button>
       </div>
 
       <section className="finance-month-toolbar" aria-label="Selecionar mês">
@@ -915,19 +930,27 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
           <FinanceMetric title="Total de gastos do mês" value={currency.format(expenseTotal)} detail={`${currency.format(totalSpent)} pago + ${currency.format(pendingMonthAmount)} pendente`} tone="blue" icon={WalletCards} />
         </div>
         <details className="finance-breakdown">
-          <summary>Como chegamos nesse total ({billRows.length} conta{billRows.length === 1 ? '' : 's'})</summary>
-          {([
-            ['Despesas avulsas', billRows.filter((row) => !row.planId && !row.recurringId)],
-            ['Parcelas deste mês', billRows.filter((row) => row.planId)],
-            ['Recorrentes deste mês', billRows.filter((row) => row.recurringId)],
-          ] as [string, BillRow[]][]).map(([label, list]) => (
-            <div className="finance-breakdown-row" key={label}><span>{label} <small>({list.length})</small></span><strong>{currency.format(list.reduce((sum, row) => sum + row.amount, 0))}</strong></div>
+          <summary>Ver cada conta que forma o total ({billRows.length} conta{billRows.length === 1 ? '' : 's'})</summary>
+          <p className="finance-breakdown-note">Avulsas {currency.format(billRows.filter((row) => !row.planId && !row.recurringId).reduce((sum, row) => sum + row.amount, 0))} · Parcelas {currency.format(billRows.filter((row) => row.planId).reduce((sum, row) => sum + row.amount, 0))} · Recorrentes {currency.format(billRows.filter((row) => row.recurringId).reduce((sum, row) => sum + row.amount, 0))}</p>
+          {([['Falta pagar', billRows.filter((row) => row.status === 'planned')], ['Já pagas', billRows.filter((row) => row.status === 'paid')]] as [string, BillRow[]][]).map(([label, list]) => (
+            <div className="finance-statement" key={label}>
+              <div className="finance-statement-head"><strong>{label} ({list.length})</strong><strong>{currency.format(list.reduce((sum, row) => sum + row.amount, 0))}</strong></div>
+              {[...list].sort((a, b) => b.amount - a.amount).map((row) => (
+                <div className={`finance-statement-line${flaggedRows.has(row.key) ? ' finance-statement-flag' : ''}`} key={row.key}>
+                  <span>{flaggedRows.has(row.key) && '⚠ '}{row.description}<small>{row.planId ? `Parcela ${row.installmentNumber}/${row.installmentTotal}` : row.installmentNumber ? `Parcela ${row.installmentNumber}/${row.installmentTotal} (importada)` : row.recurringId ? 'Recorrente' : 'Avulsa'} · {formatDate(row.date)}</small></span>
+                  <strong>{currency.format(row.amount)}</strong>
+                </div>
+              ))}
+            </div>
           ))}
-          <p className="finance-breakdown-note">Veja cada conta em <strong>Contas do mês</strong>. Se algo estiver a mais, exclua ou edite o lançamento ali.</p>
+          <div className="finance-statement-head finance-statement-total"><strong>Total de gastos do mês</strong><strong>{currency.format(billRows.reduce((sum, row) => sum + row.amount, 0))}</strong></div>
+          <p className="finance-breakdown-note">⚠ marca o que pode estar repetido. Para tirar uma conta da soma, abra <strong>Contas do mês</strong> e use o lápis (editar) ou exclua o lançamento.</p>
         </details>
       </section>
 
-      {financeTab === 'contas' ? (
+      {financeTab === 'recorrentes' ? (
+        <RecurringView items={data.recurring} entries={recurringMonth} monthLabel={monthLabel(selectedMonth)} onToggle={(entry) => void toggleRecurringPaid(entry.recurringId, entry.month, entry.status !== 'paid')} onEdit={openEditRecurring} onPause={(item) => void toggleRecurringPause(item)} onDelete={(item) => void deleteRecurring(item)} onNew={(kind) => openNewEntry(kind, 'monthly')} />
+      ) : financeTab === 'contas' ? (
         <BillsView monthLabel={monthLabel(selectedMonth)} rows={billRows} today={todayKey()} knownCards={knownCards} onToggle={(row) => void toggleStatus(row)} onEdit={editBill} onBulk={(rows, paid) => void setStatusMany(rows, paid)}
           ending={endingThisMonth}
           next={{ label: monthLabel(nextMonth), total: nextBillRows.reduce((sum, row) => sum + row.amount, 0), count: nextBillRows.length, ending: endingNextMonth, onOpen: () => changeMonth(1) }} />
