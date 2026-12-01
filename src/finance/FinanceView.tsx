@@ -6,9 +6,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
-  BarChart3,
   CalendarDays,
-  CheckCircle2,
   ChevronDown,
   Clock3,
   CreditCard,
@@ -32,6 +30,9 @@ import { addMonthsToDate, scheduleInstallments } from './installments'
 import { cardMethods, paymentFields, paymentLabel, paymentMethods, readLastPayment, saveLastPayment } from './payment'
 import BillsView from './BillsView'
 import BulkBar from './BulkBar'
+import DuplicatesPanel from './DuplicatesPanel'
+import { findDuplicateGroups } from './duplicates'
+import type { DuplicateItem } from './duplicates'
 import StatusButton from './StatusButton'
 import type { BillRow, EndingRow } from './BillsView'
 import { legacyRecurringIds, recurringDate, recurringEntries, setRecurringPaid, shiftMonthKey } from './recurring'
@@ -686,6 +687,13 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
     } catch (error) { setImportMessage(errorMessage(error)) }
   }
 
+  const duplicateGroups = useMemo(() => findDuplicateGroups(data), [data])
+
+  async function removeDuplicate(item: DuplicateItem) {
+    if (!window.confirm(`Excluir “${item.title}”? Esta ação não pode ser desfeita.`)) return
+    try { await removeItem(item.collection, item.id) } catch (error) { setImportMessage(errorMessage(error)) }
+  }
+
   function editBill(row: BillRow) {
     if (row.recurringId) {
       const series = data.recurring.find((entry) => entry.id === row.recurringId)
@@ -848,7 +856,6 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
   const toReceive = recurringMonth.filter((item) => item.kind === 'income' && item.status === 'planned').reduce((sum, item) => sum + item.amount, 0)
   const incomeTotal = totalReceived + toReceive
   const expenseTotal = totalSpent + pendingMonthAmount
-  const paidPercent = expenseTotal > 0 ? Math.round((totalSpent / expenseTotal) * 100) : 0
   const selectableRows = ledgerRows.filter((item) => item.type === 'expense' || item.recurringId)
   const selectedRows = selectableRows.filter((item) => selectedKeys.has(`${item.type}:${item.id}`))
   const allLedgerSelected = selectableRows.length > 0 && selectedRows.length === selectableRows.length
@@ -899,21 +906,25 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
         {!todayIsSelected && <button className="finance-today-button" type="button" onClick={() => { setSelectedMonth(currentMonthKey()); setPeriodFilter('month') }}>Voltar para este mês</button>}
       </section>
 
+      <DuplicatesPanel groups={duplicateGroups} onRemove={(item) => void removeDuplicate(item)} />
+
       <section className="finance-overview" aria-label={`Resumo de ${monthLabel(selectedMonth)}`}>
-        <h2 className="finance-overview-title">O que eu devo em {monthLabel(selectedMonth)}</h2>
-        <div className="finance-overview-grid finance-overview-debts">
-          <FinanceMetric title="Total de contas do mês" value={currency.format(expenseTotal)} detail={`${billRows.length} conta(s) com vencimento neste mês`} tone="pink" icon={WalletCards} />
-          <FinanceMetric title="Já paguei" value={currency.format(totalSpent)} detail={`${paidPercent}% do total do mês`} tone="green" icon={CheckCircle2} />
-          <FinanceMetric emphasis title="Falta pagar" value={currency.format(pendingMonthAmount)} detail={pendingCount ? `${pendingCount} conta(s) a pagar${overdueAmount > 0 ? ` · ${currency.format(overdueAmount)} em atraso` : ''}` : 'Tudo pago neste mês'} tone="pink" icon={Clock3} />
-          <FinanceMetric title="Dívida total em parcelas" value={currency.format(remainingInstallmentTotal)} detail="Parcelas que ainda faltam, em todos os meses" tone="lavender" icon={CreditCard} />
-        </div>
-        <div className="bills-progress" aria-label={`${paidPercent}% pago`}><span style={{ width: `${paidPercent}%` }} /></div>
-        <h2 className="finance-overview-title">Entradas e saldo</h2>
-        <div className="finance-overview-grid finance-overview-income">
+        <div className="finance-overview-grid finance-overview-three">
           <FinanceMetric title="Recebimentos do mês" value={currency.format(incomeTotal)} detail={`${currency.format(totalReceived)} recebido · ${currency.format(toReceive)} a receber`} tone="green" icon={ArrowUpRight} />
-          <FinanceMetric title="Saldo agora" value={currency.format(monthBalance)} detail="Recebido − pago até agora" tone={monthBalance < 0 ? 'pink' : 'green'} icon={TrendingUp} />
-          <FinanceMetric title="Saldo previsto" value={currency.format(incomeTotal - expenseTotal)} detail="Se tudo for pago e recebido neste mês" tone={incomeTotal - expenseTotal < 0 ? 'pink' : 'blue'} icon={BarChart3} />
+          <FinanceMetric emphasis title="Falta pagar" value={currency.format(pendingMonthAmount)} detail={pendingCount ? `${pendingCount} conta(s) em aberto${overdueAmount > 0 ? ` · ${currency.format(overdueAmount)} em atraso` : ''}` : 'Tudo pago neste mês'} tone="pink" icon={Clock3} />
+          <FinanceMetric title="Total de gastos do mês" value={currency.format(expenseTotal)} detail={`${currency.format(totalSpent)} pago + ${currency.format(pendingMonthAmount)} pendente`} tone="blue" icon={WalletCards} />
         </div>
+        <details className="finance-breakdown">
+          <summary>Como chegamos nesse total ({billRows.length} conta{billRows.length === 1 ? '' : 's'})</summary>
+          {([
+            ['Despesas avulsas', billRows.filter((row) => !row.planId && !row.recurringId)],
+            ['Parcelas deste mês', billRows.filter((row) => row.planId)],
+            ['Recorrentes deste mês', billRows.filter((row) => row.recurringId)],
+          ] as [string, BillRow[]][]).map(([label, list]) => (
+            <div className="finance-breakdown-row" key={label}><span>{label} <small>({list.length})</small></span><strong>{currency.format(list.reduce((sum, row) => sum + row.amount, 0))}</strong></div>
+          ))}
+          <p className="finance-breakdown-note">Veja cada conta em <strong>Contas do mês</strong>. Se algo estiver a mais, exclua ou edite o lançamento ali.</p>
+        </details>
       </section>
 
       {financeTab === 'contas' ? (
