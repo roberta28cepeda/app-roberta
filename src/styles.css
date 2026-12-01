@@ -457,9 +457,12 @@ h1 em { color: var(--blue); font-style: normal; }
 .personalize-color { width: 100%; height: 40px; padding: 2px; border-radius: 10px; border: 1px solid var(--line); background: #fff; }
 
 /* Status clicável e aba Contas do mês */
-.status-chip { border: 0; border-radius: 999px; padding: 4px 11px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.status-chip { display: inline-flex; align-items: center; gap: 6px; border: 1.5px solid transparent; border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; transition: background .15s, transform .1s; }
+.status-chip:active { transform: scale(.97); }
 .status-chip.status-paid { background: #dff3e8; color: #23704a; }
-.status-chip.status-planned { background: #fff1d6; color: #8a5a00; }
+.status-chip.status-paid:hover { background: #cdebdc; }
+.status-chip.status-planned { background: #fff; border-color: #3fbf84; color: #1f7a4d; }
+.status-chip.status-planned:hover { background: #e9f8f0; }
 .finance-ledger-description .status-chip { margin-top: 6px; justify-self: start; }
 .finance-tabs { display: flex; gap: 8px; margin: 0 0 14px; flex-wrap: wrap; }
 .finance-tabs button { border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: 8px 16px; font-size: 13px; font-weight: 600; }

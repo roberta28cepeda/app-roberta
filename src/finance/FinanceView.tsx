@@ -32,6 +32,7 @@ import { addMonthsToDate, scheduleInstallments } from './installments'
 import { cardMethods, paymentFields, paymentLabel, paymentMethods, readLastPayment, saveLastPayment } from './payment'
 import BillsView from './BillsView'
 import BulkBar from './BulkBar'
+import StatusButton from './StatusButton'
 import type { BillRow, EndingRow } from './BillsView'
 import { legacyRecurringIds, recurringDate, recurringEntries, setRecurringPaid, shiftMonthKey } from './recurring'
 import './FinanceView.css'
@@ -1002,7 +1003,7 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
                       {item.planId && item.installmentNumber && <small className="finance-installment-detail">Parcela {item.installmentNumber}/{item.installmentTotal} · parcelamento automático</small>}
                       {item.recurringId && item.recurringMonth && <small className="finance-installment-detail">Recorrente · todo mês</small>}
                       {item.type === 'expense' && !item.planId && item.installmentTotal && item.installmentNumber && <small className="finance-installment-detail">Parcela {item.installmentNumber}/{item.installmentTotal} · faltam {remainingCount}{remainingCount ? ` · ${currency.format(remainingAmount)} restantes` : ' · última parcela'}</small>}
-                      {(item.type === 'expense' || item.recurringId) && <button className={`status-chip status-${item.status}`} type="button" title={item.status === 'paid' ? 'Clique para voltar a pendente' : item.type === 'income' ? 'Clique para marcar como recebido' : 'Clique para marcar como pago'} onClick={() => void toggleStatus(item)}>{item.status === 'paid' ? (item.type === 'income' ? 'Recebido' : 'Pago') : (item.type === 'income' ? 'A receber' : 'Pendente')}</button>}
+                      {(item.type === 'expense' || item.recurringId) && <StatusButton status={item.status} income={item.type === 'income'} onClick={() => void toggleStatus(item)} />}
                     </span>
                     <strong className={`expense-amount finance-ledger-amount finance-amount-${item.type}${item.status === 'planned' ? ' finance-amount-planned' : ''}`}>{item.type === 'income' ? '+' : item.status === 'planned' ? '~' : '−'} {currency.format(item.amount)}</strong>
                     <span className="row-actions finance-row-actions">

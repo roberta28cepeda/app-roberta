@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CalendarDays, CreditCard, Pencil } from 'lucide-react'
 import BulkBar from './BulkBar'
+import StatusButton from './StatusButton'
 import { paymentLabel } from './payment'
 
 export type BillRow = {
@@ -142,7 +143,7 @@ export default function BillsView({ monthLabel, rows, today, knownCards, onToggl
                   <input className="bills-check" type="checkbox" checked={selected.has(row.key)} onChange={(event) => toggleKeys([row.key], event.target.checked)} aria-label={`Selecionar ${row.description}`} />
                   <span className="bills-row-text"><strong>{row.description}</strong><small>{kindLabel(row)} · {row.category}{paymentLabel(row.payment, row.card) ? ` · ${paymentLabel(row.payment, row.card)}` : ''}</small></span>
                   <strong className="bills-row-amount">{currency.format(row.amount)}</strong>
-                  <button className={`status-chip status-${row.status}`} type="button" onClick={() => onToggle(row)} title={row.status === 'paid' ? 'Clique para voltar a pendente' : 'Clique para marcar como paga'}>{row.status === 'paid' ? 'Pago' : 'Pendente'}</button>
+                  <StatusButton status={row.status} onClick={() => onToggle(row)} />
                   <button className="icon-button" type="button" onClick={() => onEdit(row)} aria-label={`Editar ${row.description}`}><Pencil size={14} /></button>
                 </article>
               ))}
