@@ -32,6 +32,7 @@ import BillsView from './BillsView'
 import BulkBar from './BulkBar'
 import DuplicatesPanel from './DuplicatesPanel'
 import { findDuplicateGroups } from './duplicates'
+import { explainDifference } from './reconcile'
 import type { DuplicateItem } from './duplicates'
 import StatusButton from './StatusButton'
 import RecurringView from './RecurringView'
@@ -193,6 +194,7 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
   const [categoryModalOpen, setCategoryModalOpen] = useState(false)
   const [financeTab, setFinanceTab] = useState<'resumo' | 'contas' | 'recorrentes'>('resumo')
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
+  const [expectedTotal, setExpectedTotal] = useState('')
   const [editing, setEditing] = useState<{ type: 'expense' | 'income' | 'installmentPlan' | 'recurring'; id: string } | null>(null)
   const [formError, setFormError] = useState('')
   const [importMessage, setImportMessage] = useState('')
@@ -865,6 +867,10 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
     return new Set(billRows.filter((row) => (row.planId ? repeated.has(`installmentPlans:${row.planId}`) : row.recurringId ? repeated.has(`recurring:${row.recurringId}`) : repeated.has(`expenses:${row.id}`))).map((row) => row.key))
   }, [billRows, duplicateGroups])
   const todayDate = todayKey()
+  const expectedValue = expectedTotal.trim() ? parseAmount(expectedTotal) : NaN
+  const billsTotalCents = Math.round(billRows.reduce((sum, row) => sum + row.amount, 0) * 100)
+  const differenceCents = Number.isFinite(expectedValue) ? billsTotalCents - Math.round(expectedValue * 100) : 0
+  const explanations = useMemo(() => (differenceCents > 0 ? explainDifference(billRows.map((row) => ({ key: row.key, description: row.description, amount: row.amount, detail: row.planId ? `parcela ${row.installmentNumber}/${row.installmentTotal}` : row.recurringId ? 'recorrente' : 'avulsa' })), differenceCents) : []), [billRows, differenceCents])
   const pendingCount = pendingMonthInstallments.length + pendingMonthRecurring.length + pendingMonthUnpaid.length
   const overdueAmount = billRows.filter((row) => row.status === 'planned' && row.date < todayDate).reduce((sum, row) => sum + row.amount, 0)
   const toReceive = recurringMonth.filter((item) => item.kind === 'income' && item.status === 'planned').reduce((sum, item) => sum + item.amount, 0)
@@ -943,6 +949,19 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
               ))}
             </div>
           ))}
+          <div className="finance-reconcile">
+            <label>Meu total correto para este mês (R$)<input inputMode="decimal" value={expectedTotal} onChange={(event) => setExpectedTotal(event.target.value)} placeholder="Ex.: 7985,00" /></label>
+            {Number.isFinite(expectedValue) && (differenceCents === 0
+              ? <p className="finance-reconcile-ok">✔ Bate: o app e o seu total são iguais.</p>
+              : differenceCents < 0
+                ? <p>O app mostra <strong>{currency.format(Math.abs(differenceCents) / 100)} a menos</strong> que o seu total: pode estar faltando uma conta neste mês.</p>
+                : <>
+                  <p>O app mostra <strong>{currency.format(differenceCents / 100)} a mais</strong> que o seu total.</p>
+                  {explanations.length
+                    ? <><p className="finance-reconcile-title">Estas contas somam exatamente essa diferença (confira qual é a que não deveria estar):</p>{explanations.map((group, index) => <div className="finance-reconcile-option" key={index}>{group.map((item) => <span key={item.key}>{item.description} <small>({item.detail}) · {currency.format(item.amount)}</small></span>)}</div>)}</>
+                    : <p>Nenhuma combinação de até 4 contas soma exatamente isso. Provavelmente o valor de alguma conta está diferente do que você esperava: confira as maiores.</p>}
+                </>)}
+          </div>
           <div className="finance-statement-head finance-statement-total"><strong>Total de gastos do mês</strong><strong>{currency.format(billRows.reduce((sum, row) => sum + row.amount, 0))}</strong></div>
           <p className="finance-breakdown-note">⚠ marca o que pode estar repetido. Para tirar uma conta da soma, abra <strong>Contas do mês</strong> e use o lápis (editar) ou exclua o lançamento.</p>
         </details>

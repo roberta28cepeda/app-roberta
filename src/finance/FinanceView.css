@@ -292,3 +292,12 @@
 .finance-statement-line small { display: block; color: var(--muted); font-size: 11px; }
 .finance-statement-flag { background: #fff8ee; font-weight: 600; }
 .finance-statement-total { border-top: 2px solid var(--ink); border-bottom: 0; margin-top: 8px; font-size: 14px; }
+
+.finance-reconcile { margin: 12px 0; padding: 10px 12px; border-radius: 12px; background: rgba(var(--blue-rgb), .08); display: grid; gap: 8px; font-size: 13px; }
+.finance-reconcile label { display: grid; gap: 4px; font-weight: 600; }
+.finance-reconcile input { height: 36px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; }
+.finance-reconcile p { margin: 0; }
+.finance-reconcile-ok { color: #23704a; font-weight: 700; }
+.finance-reconcile-title { color: var(--muted); font-size: 12px; }
+.finance-reconcile-option { padding: 6px 10px; background: #fff8ee; border: 1px solid #f0d9b5; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 6px 14px; font-weight: 600; }
+.finance-reconcile-option small { font-weight: 400; color: var(--muted); }
