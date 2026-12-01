@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react'
-import { CalendarDays, CheckCircle2, Clock3, CreditCard, Pencil, Wallet } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { CalendarDays, CreditCard, Pencil } from 'lucide-react'
+import BulkBar from './BulkBar'
 import { paymentLabel } from './payment'
 
 export type BillRow = {
@@ -31,6 +32,7 @@ type Props = {
   knownCards: string[]
   onToggle: (row: BillRow) => void
   onEdit: (row: BillRow) => void
+  onBulk: (rows: BillRow[], paid: boolean) => void
 }
 
 const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -49,9 +51,10 @@ function kindLabel(row: BillRow) {
 }
 
 /** Tudo que vence no mês escolhido: parcelas, recorrentes e despesas avulsas, com o que já foi pago e o que falta. */
-export default function BillsView({ monthLabel, rows, today, knownCards, onToggle, onEdit, ending, next }: Props) {
+export default function BillsView({ monthLabel, rows, today, knownCards, onToggle, onEdit, ending, next, onBulk }: Props) {
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'paid'>('all')
   const [cardFilter, setCardFilter] = useState('Todos')
+  const [selected, setSelected] = useState<Set<string>>(new Set())
 
   const scoped = useMemo(() => rows.filter((row) => {
     if (cardFilter === '__none') return !row.card
@@ -76,6 +79,16 @@ export default function BillsView({ monthLabel, rows, today, knownCards, onToggl
     return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))
   }, [visible])
 
+  useEffect(() => { setSelected(new Set()) }, [statusFilter, cardFilter, monthLabel])
+  const selectedRows = visible.filter((row) => selected.has(row.key))
+  const allSelected = visible.length > 0 && selectedRows.length === visible.length
+  const toggleKeys = (keys: string[], on: boolean) => setSelected((previous) => {
+    const next = new Set(previous)
+    for (const key of keys) { if (on) next.add(key); else next.delete(key) }
+    return next
+  })
+  const applyBulk = (paidValue: boolean) => { onBulk(selectedRows, paidValue); setSelected(new Set()) }
+
   const byPayment = useMemo(() => {
     const groups = new Map<string, { label: string; total: number; open: number }>()
     for (const row of scoped) {
@@ -90,13 +103,6 @@ export default function BillsView({ monthLabel, rows, today, knownCards, onToggl
 
   return (
     <div className="bills-view">
-      <section className="finance-metrics bills-metrics" aria-label={`Contas de ${monthLabel}`}>
-        <article className="finance-metric finance-metric-blue"><div className="finance-metric-top"><span>Total do mês</span><span className="finance-metric-icon"><Wallet size={17} /></span></div><strong>{currency.format(total)}</strong><small>{scoped.length} conta(s) com vencimento em {monthLabel}</small></article>
-        <article className="finance-metric finance-metric-green"><div className="finance-metric-top"><span>Já pago</span><span className="finance-metric-icon"><CheckCircle2 size={17} /></span></div><strong>{currency.format(paid)}</strong><small>{percent}% do total do mês</small></article>
-        <article className="finance-metric finance-metric-pink"><div className="finance-metric-top"><span>Falta pagar</span><span className="finance-metric-icon"><Clock3 size={17} /></span></div><strong>{currency.format(open)}</strong><small>{scoped.filter((row) => row.status === 'planned').length} conta(s) em aberto</small></article>
-        <article className="finance-metric finance-metric-lavender"><div className="finance-metric-top"><span>Em atraso</span><span className="finance-metric-icon"><CalendarDays size={17} /></span></div><strong>{currency.format(overdue)}</strong><small>{overdueRows.length ? `${overdueRows.length} conta(s) passaram do vencimento` : 'Nada atrasado'}</small></article>
-      </section>
-
       <div className="bills-forecast">
         <section className="panel bills-forecast-card">
           <span className="section-kicker">Mês que vem</span>
@@ -115,6 +121,7 @@ export default function BillsView({ monthLabel, rows, today, knownCards, onToggl
 
       <section className="panel bills-panel">
         <div className="bills-progress" aria-label={`${percent}% pago`}><span style={{ width: `${percent}%` }} /></div>
+        <p className="bills-subtotal"><strong>{scoped.length}</strong> conta(s) · total {currency.format(total)} · <span className="bills-sub-paid">pago {currency.format(paid)}</span> · <span className="bills-sub-open">pendente {currency.format(open)}</span>{overdue > 0 && <> · <span className="bills-sub-late">em atraso {currency.format(overdue)}</span></>}</p>
         <div className="bills-filters">
           <div className="finance-filter-tabs" role="group" aria-label="Situação">
             <button type="button" className={statusFilter === 'all' ? 'selected' : ''} onClick={() => setStatusFilter('all')}>Todas</button>
@@ -124,13 +131,15 @@ export default function BillsView({ monthLabel, rows, today, knownCards, onToggl
           <label className="select-wrap"><CreditCard size={14} /><select value={cardFilter} onChange={(event) => setCardFilter(event.target.value)} aria-label="Filtrar cartão"><option value="Todos">Todos os cartões</option>{knownCards.map((name) => <option key={name} value={name}>{name}</option>)}<option value="__none">Sem cartão</option></select></label>
         </div>
 
+        {visible.length > 0 && <label className="select-all-row"><input type="checkbox" checked={allSelected} onChange={(event) => toggleKeys(visible.map((row) => row.key), event.target.checked)} />Selecionar todas ({visible.length})</label>}
         {days.length ? <div className="bills-days">{days.map(([date, items]) => {
           const dayTotal = items.reduce((sum, row) => sum + row.amount, 0)
           return (
             <div className="bills-day" key={date}>
-              <div className="bills-day-heading"><strong>{dayLabel(date)}</strong><span>{currency.format(dayTotal)}</span></div>
+              <div className="bills-day-heading"><label className="bills-day-check"><input type="checkbox" checked={items.every((row) => selected.has(row.key))} onChange={(event) => toggleKeys(items.map((row) => row.key), event.target.checked)} aria-label={`Selecionar todas de ${dayLabel(date)}`} /><strong>{dayLabel(date)}</strong></label><span>{currency.format(dayTotal)}</span></div>
               {items.map((row) => (
-                <article className={`bills-row${row.status === 'planned' ? ' bills-row-open' : ''}${row.status === 'planned' && row.date < today ? ' bills-row-late' : ''}`} key={row.key}>
+                <article className={`bills-row${selected.has(row.key) ? ' bills-row-selected' : ''}${row.status === 'planned' ? ' bills-row-open' : ''}${row.status === 'planned' && row.date < today ? ' bills-row-late' : ''}`} key={row.key}>
+                  <input className="bills-check" type="checkbox" checked={selected.has(row.key)} onChange={(event) => toggleKeys([row.key], event.target.checked)} aria-label={`Selecionar ${row.description}`} />
                   <span className="bills-row-text"><strong>{row.description}</strong><small>{kindLabel(row)} · {row.category}{paymentLabel(row.payment, row.card) ? ` · ${paymentLabel(row.payment, row.card)}` : ''}</small></span>
                   <strong className="bills-row-amount">{currency.format(row.amount)}</strong>
                   <button className={`status-chip status-${row.status}`} type="button" onClick={() => onToggle(row)} title={row.status === 'paid' ? 'Clique para voltar a pendente' : 'Clique para marcar como paga'}>{row.status === 'paid' ? 'Pago' : 'Pendente'}</button>
@@ -140,6 +149,8 @@ export default function BillsView({ monthLabel, rows, today, knownCards, onToggl
             </div>
           )
         })}</div> : <div className="empty-state"><span className="empty-icon"><CalendarDays size={19} /></span><strong>Nenhuma conta {statusFilter === 'open' ? 'pendente' : statusFilter === 'paid' ? 'paga' : ''} neste filtro</strong><p>Despesas avulsas, parcelas e recorrentes com vencimento em {monthLabel} aparecem aqui.</p></div>}
+
+        <BulkBar count={selectedRows.length} total={selectedRows.reduce((sum, row) => sum + row.amount, 0)} doneLabel="pagas" onDone={() => applyBulk(true)} onPending={() => applyBulk(false)} onClear={() => setSelected(new Set())} />
 
         {byPayment.length > 0 && <div className="bills-by-payment"><h3>Por cartão e forma de pagamento</h3>{byPayment.map((item) => <div className="finance-payment-row" key={item.label}><span>{item.label}</span><strong>{currency.format(item.total)}<small>{item.open > 0 ? `${currency.format(item.open)} em aberto` : 'tudo pago'}</small></strong></div>)}</div>}
       </section>

@@ -75,7 +75,7 @@
 .finance-in-text { color: #4b8a70; }
 .finance-out-text { color: #b86d8b; }
 .finance-ledger-list { min-height: 150px; padding: 0 8px; }
-.finance-ledger-row { grid-template-columns: 74px 33px minmax(100px, 1fr) auto 62px; gap: 9px; min-height: 62px; padding: 7px 10px; }
+.finance-ledger-row { gap: 9px; min-height: 62px; padding: 7px 10px; }
 .finance-ledger-date { color: #6b8290; font-size: 9px; white-space: nowrap; }
 .finance-ledger-icon { color: var(--blue); background: var(--sky-soft); }
 .finance-icon-income { color: #568d78; background: #edf8f1; }
@@ -217,14 +217,13 @@
   .finance-list-summary { align-items: flex-start; padding-right: 12px; padding-left: 12px; font-size: 8px; }
   .finance-list-summary > span:last-child { gap: 5px; }
   .finance-ledger-list { padding: 0 4px; }
-  .finance-ledger-row { grid-template-columns: 48px 27px minmax(60px, 1fr) auto; gap: 6px; min-height: 65px; padding: 7px 4px; }
+  .finance-ledger-row { gap: 6px; min-height: 65px; padding: 7px 4px; }
   .finance-ledger-date { font-size: 7px; white-space: normal; }
   .finance-ledger-icon { width: 27px; height: 27px; }
   .finance-ledger-description strong { font-size: 9px; }
   .finance-ledger-description > small { font-size: 8px; }
   .finance-installment-detail { font-size: 7px !important; white-space: normal !important; }
   .finance-ledger-amount { font-size: 8px; }
-  .finance-row-actions { grid-column: 3 / -1; grid-row: 2; height: 18px; display: flex; justify-content: flex-end; opacity: 1; }
   .finance-row-actions .icon-button { width: 23px; height: 21px; }
   .finance-ledger-footer { padding: 10px 12px; font-size: 8px; }
   .finance-side-column { grid-template-columns: 1fr; }
@@ -249,3 +248,16 @@
 .finance-date-filter { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #526b7a; }
 .finance-date-filter input { height: 35px; border: 1px solid #dfeaf0; background: #fbfdff; border-radius: 7px; padding: 0 8px; color: #526b7a; font-size: 11px; }
 .finance-due-note { flex-basis: 100%; margin: 0; font-size: 11px; color: #7a8f9b; }
+
+.finance-overview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 15px; }
+@media (max-width: 900px) { .finance-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } }
+
+/* Colunas da lista: checkbox, data, ícone, descrição, valor, ações.
+   O seletor duplo garante que esta regra vença a regra genérica .expense-row (carregada depois). */
+.expense-row.finance-ledger-row { grid-template-columns: 24px 74px 33px minmax(100px, 1fr) auto 62px; }
+@media (max-width: 760px) {
+  .expense-row.finance-ledger-row { grid-template-columns: 24px 50px 28px minmax(60px, 1fr) auto; gap: 6px; }
+  .expense-row.finance-ledger-row .finance-row-actions { grid-column: 4 / -1; grid-row: 2; display: flex; justify-content: flex-end; opacity: 1; height: auto; }
+}
+@media (max-width: 420px) { .finance-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 340px) { .finance-overview { grid-template-columns: 1fr; } }

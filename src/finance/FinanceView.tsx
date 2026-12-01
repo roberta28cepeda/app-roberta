@@ -8,7 +8,9 @@ import {
   ArrowUpRight,
   BarChart3,
   CalendarDays,
+  CheckCircle2,
   ChevronDown,
+  Clock3,
   CreditCard,
   Download,
   Filter,
@@ -29,6 +31,7 @@ import { downloadExpensesCsv, downloadIncomesCsv, parseExpenseCsv, parseIncomeCs
 import { addMonthsToDate, scheduleInstallments } from './installments'
 import { cardMethods, paymentFields, paymentLabel, paymentMethods, readLastPayment, saveLastPayment } from './payment'
 import BillsView from './BillsView'
+import BulkBar from './BulkBar'
 import type { BillRow, EndingRow } from './BillsView'
 import { legacyRecurringIds, recurringDate, recurringEntries, setRecurringPaid, shiftMonthKey } from './recurring'
 import './FinanceView.css'
@@ -185,6 +188,7 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
   const [formOpen, setFormOpen] = useState(false)
   const [categoryModalOpen, setCategoryModalOpen] = useState(false)
   const [financeTab, setFinanceTab] = useState<'resumo' | 'contas'>('resumo')
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
   const [editing, setEditing] = useState<{ type: 'expense' | 'income' | 'installmentPlan' | 'recurring'; id: string } | null>(null)
   const [formError, setFormError] = useState('')
   const [importMessage, setImportMessage] = useState('')
@@ -411,6 +415,7 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
   const visibleSpent = ledgerRows.filter((item) => item.type === 'expense' && item.status === 'paid').reduce((sum, item) => sum + item.amount, 0)
   const visiblePlanned = ledgerRows.filter((item) => item.type === 'expense' && item.status === 'planned').reduce((sum, item) => sum + item.amount, 0)
   const visibleReceived = ledgerRows.filter((item) => item.type === 'income' && item.status === 'paid').reduce((sum, item) => sum + item.amount, 0)
+  useEffect(() => { setSelectedKeys(new Set()) }, [selectedMonth, periodFilter, typeFilter, categoryFilter, cardFilter, paymentFilter, dueFilter, dueFrom, dueTo, query])
   const hasFilters = Boolean(query || categoryFilter !== 'Todas' || typeFilter !== 'all' || periodFilter !== 'month' || cardFilter !== 'Todos' || paymentFilter !== 'Todas' || dueFilter !== 'any')
 
   function resetFilters() {
@@ -645,6 +650,41 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
     try { await saveItem('expenses', nextPaid ? rest : { ...rest, unpaid: true }) } catch (error) { setImportMessage(errorMessage(error)) }
   }
 
+  /** Marca vários itens de uma vez como pagos ou pendentes (agrupa por parcelamento/recorrência para gravar uma vez só). */
+  async function setStatusMany(targets: StatusTarget[], paid: boolean) {
+    if (!targets.length) return
+    const plans = new Map<string, Set<number>>()
+    const recurring = new Map<string, Set<string>>()
+    const singles = new Set<string>()
+    for (const target of targets) {
+      if (target.planId && target.installmentNumber) plans.set(target.planId, (plans.get(target.planId) ?? new Set<number>()).add(target.installmentNumber))
+      else if (target.recurringId && target.recurringMonth) recurring.set(target.recurringId, (recurring.get(target.recurringId) ?? new Set<string>()).add(target.recurringMonth))
+      else singles.add(target.id)
+    }
+    try {
+      for (const [planId, numbers] of plans) {
+        const plan = data.installmentPlans.find((entry) => entry.id === planId)
+        if (!plan) continue
+        const paidSet = new Set(plan.paidInstallments)
+        for (const number of numbers) { if (paid) paidSet.add(number); else paidSet.delete(number) }
+        await saveItem('installmentPlans', { ...plan, paidInstallments: [...paidSet].sort((a, b) => a - b) })
+      }
+      for (const [recurringId, months] of recurring) {
+        let item = data.recurring.find((entry) => entry.id === recurringId)
+        if (!item) continue
+        for (const month of months) item = setRecurringPaid(item, month, paid)
+        await saveItem('recurring', item)
+      }
+      for (const id of singles) {
+        const expense = data.expenses.find((entry) => entry.id === id)
+        if (!expense) continue
+        const { unpaid: previousUnpaid, ...rest } = expense
+        void previousUnpaid
+        await saveItem('expenses', paid ? rest : { ...rest, unpaid: true })
+      }
+    } catch (error) { setImportMessage(errorMessage(error)) }
+  }
+
   function editBill(row: BillRow) {
     if (row.recurringId) {
       const series = data.recurring.find((entry) => entry.id === row.recurringId)
@@ -801,6 +841,21 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
   const endingThisMonth = useMemo(() => endingIn(selectedMonth), [convertedExpenseIds, data.expenses, data.installmentPlans, selectedMonth]) // eslint-disable-line react-hooks/exhaustive-deps
   const endingNextMonth = useMemo(() => endingIn(nextMonth), [convertedExpenseIds, data.expenses, data.installmentPlans, nextMonth]) // eslint-disable-line react-hooks/exhaustive-deps
   const openBillCount = billRows.filter((row) => row.status === 'planned').length
+  const todayDate = todayKey()
+  const pendingCount = pendingMonthInstallments.length + pendingMonthRecurring.length + pendingMonthUnpaid.length
+  const overdueAmount = billRows.filter((row) => row.status === 'planned' && row.date < todayDate).reduce((sum, row) => sum + row.amount, 0)
+  const toReceive = recurringMonth.filter((item) => item.kind === 'income' && item.status === 'planned').reduce((sum, item) => sum + item.amount, 0)
+  const incomeTotal = totalReceived + toReceive
+  const expenseTotal = totalSpent + pendingMonthAmount
+  const paidPercent = expenseTotal > 0 ? Math.round((totalSpent / expenseTotal) * 100) : 0
+  const selectableRows = ledgerRows.filter((item) => item.type === 'expense' || item.recurringId)
+  const selectedRows = selectableRows.filter((item) => selectedKeys.has(`${item.type}:${item.id}`))
+  const allLedgerSelected = selectableRows.length > 0 && selectedRows.length === selectableRows.length
+  const toggleLedgerKeys = (keys: string[], on: boolean) => setSelectedKeys((previous) => {
+    const next = new Set(previous)
+    for (const key of keys) { if (on) next.add(key); else next.delete(key) }
+    return next
+  })
   const previewTotal = Number(form.installmentTotal)
   const previewStart = Number(form.installmentNumber)
   const previewTyped = parseAmount(form.amount)
@@ -843,18 +898,20 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
         {!todayIsSelected && <button className="finance-today-button" type="button" onClick={() => { setSelectedMonth(currentMonthKey()); setPeriodFilter('month') }}>Voltar para este mês</button>}
       </section>
 
+      <section className="finance-overview" aria-label={`Resumo de ${monthLabel(selectedMonth)}`}>
+        <FinanceMetric title="Recebimentos do mês" value={currency.format(incomeTotal)} detail={`${currency.format(totalReceived)} recebido · ${currency.format(toReceive)} a receber`} tone="green" icon={ArrowUpRight} />
+        <FinanceMetric title="Gastos do mês" value={currency.format(expenseTotal)} detail={`${currency.format(totalSpent)} pago + ${currency.format(pendingMonthAmount)} pendente`} tone="pink" icon={WalletCards} />
+        <FinanceMetric title="Já pago" value={currency.format(totalSpent)} detail={`${paidPercent}% dos gastos · ${monthExpenses.length} lançamento(s) · média ${currency.format(monthlyAverage)}`} tone="blue" icon={CheckCircle2} />
+        <FinanceMetric title="Ainda pendente" value={currency.format(pendingMonthAmount)} detail={pendingCount ? `${pendingCount} conta(s) a pagar${overdueAmount > 0 ? ` · ${currency.format(overdueAmount)} em atraso` : ''}` : 'Nenhuma conta pendente'} tone="lavender" icon={Clock3} />
+        <FinanceMetric title="Saldo agora" value={currency.format(monthBalance)} detail="Recebido − pago até agora" tone={monthBalance < 0 ? 'pink' : 'green'} icon={TrendingUp} />
+        <FinanceMetric title="Saldo previsto" value={currency.format(incomeTotal - expenseTotal)} detail="Se tudo for pago e recebido neste mês" tone={incomeTotal - expenseTotal < 0 ? 'pink' : 'blue'} icon={BarChart3} />
+      </section>
+
       {financeTab === 'contas' ? (
-        <BillsView monthLabel={monthLabel(selectedMonth)} rows={billRows} today={todayKey()} knownCards={knownCards} onToggle={(row) => void toggleStatus(row)} onEdit={editBill}
+        <BillsView monthLabel={monthLabel(selectedMonth)} rows={billRows} today={todayKey()} knownCards={knownCards} onToggle={(row) => void toggleStatus(row)} onEdit={editBill} onBulk={(rows, paid) => void setStatusMany(rows, paid)}
           ending={endingThisMonth}
           next={{ label: monthLabel(nextMonth), total: nextBillRows.reduce((sum, row) => sum + row.amount, 0), count: nextBillRows.length, ending: endingNextMonth, onOpen: () => changeMonth(1) }} />
       ) : (<>
-      <section className="finance-metrics" aria-label="Resumo do mês">
-        <FinanceMetric title="Recebido neste mês" value={currency.format(totalReceived)} detail={`${monthIncomes.length} recebimento(s) registrado(s)`} tone="green" icon={ArrowUpRight} />
-        <FinanceMetric title="Gasto neste mês" value={currency.format(totalSpent)} detail={`${monthExpenses.length} despesa(s) · média ${currency.format(monthlyAverage)}`} tone="pink" icon={WalletCards} />
-        <FinanceMetric title="Saldo recebido − gasto" value={currency.format(monthBalance)} detail={monthBalance < 0 ? 'As despesas passaram do que entrou neste mês' : 'Recebimentos menos despesas registradas'} tone={monthBalance < 0 ? 'pink' : 'blue'} icon={TrendingUp} />
-        <FinanceMetric title="Maior categoria" value={topCategory?.label || '—'} detail={topCategory ? `${currency.format(topCategory.total)} no período analisado` : 'Ainda sem dados'} tone="lavender" icon={BarChart3} />
-      </section>
-
       <section className={`finance-budget-panel finance-budget-${budgetState}`} aria-label="Limite mensal de gastos">
         <div className="finance-budget-main">
           <div className="finance-budget-heading">
@@ -920,6 +977,7 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
               {hasFilters && <button className="finance-reset-filter" type="button" onClick={resetFilters}>Limpar filtros <X size={12} /></button>}
             </div>
             <div className="finance-list-summary"><span>{ledgerRows.length} {ledgerRows.length === 1 ? 'lançamento' : 'lançamentos'}</span><span><b className="finance-in-text">Entradas {currency.format(visibleReceived)}</b><b className="finance-out-text">Gasto pago {currency.format(visibleSpent)}</b>{visiblePlanned > 0 && <b className="finance-plan-text">Previsto {currency.format(visiblePlanned)}</b>}</span></div>
+            {selectableRows.length > 0 && <label className="select-all-row"><input type="checkbox" checked={allLedgerSelected} onChange={(event) => toggleLedgerKeys(selectableRows.map((item) => `${item.type}:${item.id}`), event.target.checked)} />Selecionar todas ({selectableRows.length}) para marcar como pagas ou pendentes de uma vez</label>}
             <div className="expense-list finance-ledger-list">
               {ledgerRows.length ? ledgerRows.map((item) => {
                 const CategoryIcon = item.type === 'expense' ? getCategoryMeta(item.category).icon : ArrowUpRight
@@ -929,6 +987,7 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
                 const remainingAmount = item.amount * remainingCount
                 return (
                   <article className={`expense-row finance-ledger-row finance-ledger-${item.type}${item.status === 'planned' ? ' finance-ledger-planned' : ''}`} key={`${item.type}:${item.id}`}>
+                    <span className="row-check">{(item.type === 'expense' || item.recurringId) ? <input type="checkbox" checked={selectedKeys.has(`${item.type}:${item.id}`)} onChange={(event) => toggleLedgerKeys([`${item.type}:${item.id}`], event.target.checked)} aria-label={`Selecionar ${item.description}`} /> : null}</span>
                     <time className="expense-date finance-ledger-date">{formatDate(item.date)}</time>
                     <span className={`expense-icon finance-ledger-icon finance-icon-${item.type}`}><CategoryIcon size={16} /></span>
                     <span className="expense-description finance-ledger-description"><strong>{item.description}</strong><small>{item.type === 'income' ? `Recebido · ${item.category}` : `${item.category}${paymentLabel(item.payment, item.card) ? ` · ${paymentLabel(item.payment, item.card)}` : ''}`}</small>
@@ -951,6 +1010,7 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
                 )
               }) : <div className="empty-state"><span className="empty-icon"><Search size={19} /></span><strong>Nenhum lançamento neste filtro</strong><p>Registre um gasto ou recebimento, ou ajuste os filtros.</p><button className="ghost-button" type="button" onClick={() => openNewEntry(typeFilter === 'income' ? 'income' : 'expense')}><Plus size={14} />Adicionar lançamento</button></div>}
             </div>
+            <BulkBar count={selectedRows.length} total={selectedRows.reduce((sum, item) => sum + item.amount, 0)} doneLabel={selectedRows.every((item) => item.type === 'income') ? 'recebidas' : selectedRows.some((item) => item.type === 'income') ? 'pagas / recebidas' : 'pagas'} onDone={() => { void setStatusMany(selectedRows, true); setSelectedKeys(new Set()) }} onPending={() => { void setStatusMany(selectedRows, false); setSelectedKeys(new Set()) }} onClear={() => setSelectedKeys(new Set())} />
             <footer className="finance-ledger-footer"><span>{ledgerRows.length} {ledgerRows.length === 1 ? 'resultado' : 'resultados'}</span><span>Saldo recebido − pago <strong>{currency.format(visibleReceived - visibleSpent)}</strong>{visiblePlanned > 0 && <> · previsto <strong>{currency.format(visiblePlanned)}</strong></>}</span></footer>
           </section>
 
