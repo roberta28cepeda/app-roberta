@@ -156,7 +156,8 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Não foi possível concluir. Tente novamente.'
 }
 
-function FinanceMetric({ title, value, detail, tone, icon: Icon }: {
+function FinanceMetric({ title, value, detail, tone, icon: Icon, emphasis = false }: {
+  emphasis?: boolean
   title: string
   value: string
   detail: string
@@ -164,7 +165,7 @@ function FinanceMetric({ title, value, detail, tone, icon: Icon }: {
   icon: typeof WalletCards
 }) {
   return (
-    <article className={`finance-metric finance-metric-${tone}`}>
+    <article className={`finance-metric finance-metric-${tone}${emphasis ? ' finance-metric-emphasis' : ''}`}>
       <div className="finance-metric-top"><span>{title}</span><span className="finance-metric-icon"><Icon size={17} /></span></div>
       <strong>{value}</strong>
       <small>{detail}</small>
@@ -279,7 +280,6 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
   const totalSpent = monthExpenses.reduce((sum, item) => sum + item.amount, 0)
   const totalReceived = monthIncomes.reduce((sum, item) => sum + item.amount, 0)
   const monthBalance = totalReceived - totalSpent
-  const monthlyAverage = monthExpenses.length ? totalSpent / monthExpenses.length : 0
   const committedThisMonth = totalSpent + pendingMonthAmount
   const remainingBudget = monthlyBudget ? monthlyBudget.amount - committedThisMonth : null
   const budgetPercent = monthlyBudget ? Math.round((committedThisMonth / monthlyBudget.amount) * 100) : 0
@@ -899,12 +899,20 @@ function FinanceView({ data, saveItem, removeItem }: FinanceViewProps) {
       </section>
 
       <section className="finance-overview" aria-label={`Resumo de ${monthLabel(selectedMonth)}`}>
-        <FinanceMetric title="Recebimentos do mês" value={currency.format(incomeTotal)} detail={`${currency.format(totalReceived)} recebido · ${currency.format(toReceive)} a receber`} tone="green" icon={ArrowUpRight} />
-        <FinanceMetric title="Gastos do mês" value={currency.format(expenseTotal)} detail={`${currency.format(totalSpent)} pago + ${currency.format(pendingMonthAmount)} pendente`} tone="pink" icon={WalletCards} />
-        <FinanceMetric title="Já pago" value={currency.format(totalSpent)} detail={`${paidPercent}% dos gastos · ${monthExpenses.length} lançamento(s) · média ${currency.format(monthlyAverage)}`} tone="blue" icon={CheckCircle2} />
-        <FinanceMetric title="Ainda pendente" value={currency.format(pendingMonthAmount)} detail={pendingCount ? `${pendingCount} conta(s) a pagar${overdueAmount > 0 ? ` · ${currency.format(overdueAmount)} em atraso` : ''}` : 'Nenhuma conta pendente'} tone="lavender" icon={Clock3} />
-        <FinanceMetric title="Saldo agora" value={currency.format(monthBalance)} detail="Recebido − pago até agora" tone={monthBalance < 0 ? 'pink' : 'green'} icon={TrendingUp} />
-        <FinanceMetric title="Saldo previsto" value={currency.format(incomeTotal - expenseTotal)} detail="Se tudo for pago e recebido neste mês" tone={incomeTotal - expenseTotal < 0 ? 'pink' : 'blue'} icon={BarChart3} />
+        <h2 className="finance-overview-title">O que eu devo em {monthLabel(selectedMonth)}</h2>
+        <div className="finance-overview-grid finance-overview-debts">
+          <FinanceMetric title="Total de contas do mês" value={currency.format(expenseTotal)} detail={`${billRows.length} conta(s) com vencimento neste mês`} tone="pink" icon={WalletCards} />
+          <FinanceMetric title="Já paguei" value={currency.format(totalSpent)} detail={`${paidPercent}% do total do mês`} tone="green" icon={CheckCircle2} />
+          <FinanceMetric emphasis title="Falta pagar" value={currency.format(pendingMonthAmount)} detail={pendingCount ? `${pendingCount} conta(s) a pagar${overdueAmount > 0 ? ` · ${currency.format(overdueAmount)} em atraso` : ''}` : 'Tudo pago neste mês'} tone="pink" icon={Clock3} />
+          <FinanceMetric title="Dívida total em parcelas" value={currency.format(remainingInstallmentTotal)} detail="Parcelas que ainda faltam, em todos os meses" tone="lavender" icon={CreditCard} />
+        </div>
+        <div className="bills-progress" aria-label={`${paidPercent}% pago`}><span style={{ width: `${paidPercent}%` }} /></div>
+        <h2 className="finance-overview-title">Entradas e saldo</h2>
+        <div className="finance-overview-grid finance-overview-income">
+          <FinanceMetric title="Recebimentos do mês" value={currency.format(incomeTotal)} detail={`${currency.format(totalReceived)} recebido · ${currency.format(toReceive)} a receber`} tone="green" icon={ArrowUpRight} />
+          <FinanceMetric title="Saldo agora" value={currency.format(monthBalance)} detail="Recebido − pago até agora" tone={monthBalance < 0 ? 'pink' : 'green'} icon={TrendingUp} />
+          <FinanceMetric title="Saldo previsto" value={currency.format(incomeTotal - expenseTotal)} detail="Se tudo for pago e recebido neste mês" tone={incomeTotal - expenseTotal < 0 ? 'pink' : 'blue'} icon={BarChart3} />
+        </div>
       </section>
 
       {financeTab === 'contas' ? (

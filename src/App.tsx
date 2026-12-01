@@ -20,6 +20,7 @@ import {
   CloudOff,
   Download,
   Palette,
+  RotateCw,
   Upload,
   Dumbbell,
   Home,
@@ -98,6 +99,16 @@ function parseNumber(value: string) {
     ? value.trim().replace(/\./g, '').replace(',', '.')
     : value.trim()
   return Number(normalized)
+}
+
+/** Apaga a cópia guardada do app (cache e service worker) e recarrega. Os dados na nuvem não são tocados. */
+async function forceRefresh() {
+  try {
+    const registrations = (await navigator.serviceWorker?.getRegistrations?.()) ?? []
+    await Promise.all(registrations.map((registration) => registration.unregister()))
+    if ('caches' in window) await Promise.all((await caches.keys()).map((key) => caches.delete(key)))
+  } catch { /* segue para o recarregamento mesmo assim */ }
+  window.location.reload()
 }
 
 function friendlyError(error: unknown) {
@@ -321,7 +332,7 @@ export default function App() {
   }
 
   let page: ReactNode
-  if (view === 'home') page = <HomeView data={data} displayName={displayName} onNavigate={setView} onBackup={() => downloadBackup(data)} onRestore={() => restoreInput.current?.click()} />
+  if (view === 'home') page = <HomeView data={data} displayName={displayName} onNavigate={setView} onBackup={() => downloadBackup(data)} onRestore={() => restoreInput.current?.click()} onRefresh={() => void forceRefresh()} />
   else if (view === 'expenses') page = <FinanceView data={data} saveItem={saveItem} removeItem={removeItem} />
   else if (view === 'goals') page = <GoalsView data={data} saveItem={saveItem} removeItem={removeItem} />
   else if (view === 'planner') page = <PlannerView data={data} saveItem={saveItem} removeItem={removePlannerItem} />
@@ -397,7 +408,7 @@ export default function App() {
   )
 }
 
-function HomeView({ data, displayName, onNavigate, onBackup, onRestore }: { data: LifeData; displayName: string; onNavigate: (view: ViewKey) => void; onBackup: () => void; onRestore: () => void }) {
+function HomeView({ data, displayName, onNavigate, onBackup, onRestore, onRefresh }: { data: LifeData; displayName: string; onNavigate: (view: ViewKey) => void; onBackup: () => void; onRestore: () => void; onRefresh: () => void }) {
   const today = todayKey()
   const month = currentMonthKey()
   const scheduled = data.installmentPlans.flatMap(scheduleInstallments).filter((item) => item.date.startsWith(month))
@@ -476,7 +487,8 @@ function HomeView({ data, displayName, onNavigate, onBackup, onRestore }: { data
       <section className="panel home-panel backup-panel">
         <div className="panel-heading"><div><span className="section-kicker">Segurança</span><h2>Seus dados</h2></div></div>
         <p className="muted-small">Baixe uma cópia completa (gastos, metas, planner, livros, treinos…) ou restaure um backup anterior.</p>
-        <div className="backup-actions"><button className="ghost-button" type="button" onClick={onBackup}><Download size={15} />Baixar backup</button><button className="ghost-button" type="button" onClick={onRestore}><Upload size={15} />Restaurar backup</button></div>
+        <div className="backup-actions"><button className="ghost-button" type="button" onClick={onBackup}><Download size={15} />Baixar backup</button><button className="ghost-button" type="button" onClick={onRestore}><Upload size={15} />Restaurar backup</button><button className="ghost-button" type="button" onClick={onRefresh}><RotateCw size={15} />Atualizar o app</button></div>
+        <p className="muted-small">Versão de {new Date(__BUILD_TIME__).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. Se algo parecer antigo, toque em “Atualizar o app”: ele limpa a cópia guardada e carrega a versão mais nova. Seus dados não são apagados.</p>
       </section>
       <div className="section-title-row"><div><span className="section-kicker">Seu espaço pessoal</span><h2>Continue de onde parou</h2></div></div>
       <div className="quick-grid">

@@ -249,8 +249,6 @@
 .finance-date-filter input { height: 35px; border: 1px solid #dfeaf0; background: #fbfdff; border-radius: 7px; padding: 0 8px; color: #526b7a; font-size: 11px; }
 .finance-due-note { flex-basis: 100%; margin: 0; font-size: 11px; color: #7a8f9b; }
 
-.finance-overview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 15px; }
-@media (max-width: 900px) { .finance-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } }
 
 /* Colunas da lista: checkbox, data, ícone, descrição, valor, ações.
    O seletor duplo garante que esta regra vença a regra genérica .expense-row (carregada depois). */
@@ -259,5 +257,14 @@
   .expense-row.finance-ledger-row { grid-template-columns: 24px 50px 28px minmax(60px, 1fr) auto; gap: 6px; }
   .expense-row.finance-ledger-row .finance-row-actions { grid-column: 4 / -1; grid-row: 2; display: flex; justify-content: flex-end; opacity: 1; height: auto; }
 }
-@media (max-width: 420px) { .finance-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 340px) { .finance-overview { grid-template-columns: 1fr; } }
+
+.finance-overview { display: grid; gap: 10px; margin-bottom: 15px; }
+.finance-overview-title { margin: 6px 0 0; font-size: 13px; font-weight: 700; color: var(--ink); }
+.finance-overview-grid { display: grid; gap: 12px; }
+.finance-overview-debts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.finance-overview-income { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.finance-metric-emphasis { border: 2px solid #e6a96b; background: #fff8ee; box-shadow: 0 6px 18px rgba(230, 169, 107, .22); }
+.finance-metric-emphasis > strong { color: #8a5a00; }
+@media (max-width: 900px) { .finance-overview-debts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .finance-overview-grid { gap: 8px; } }
+@media (max-width: 600px) { .finance-overview-income { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 340px) { .finance-overview-debts, .finance-overview-income { grid-template-columns: 1fr; } }
